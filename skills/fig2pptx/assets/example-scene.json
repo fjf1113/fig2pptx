@@ -1,0 +1,260 @@
+{
+  "schemaVersion": "0.1",
+  "title": "Multi-Agent RAG & Verification Pipeline",
+  "canvas": {
+    "width": 1280,
+    "height": 720,
+    "unit": "px",
+    "background": "#FFFFFF",
+    "slideMode": "16:9"
+  },
+  "nodes": [
+    {
+      "id": "title",
+      "type": "text",
+      "role": "title",
+      "bbox": [240, 34, 800, 56],
+      "z": 1,
+      "text": {
+        "paragraphs": [
+          {
+            "runs": [
+              {
+                "content": "Multi-Agent RAG 检索增强与事实验证架构",
+                "fontEastAsia": "Microsoft YaHei",
+                "fontLatin": "Microsoft YaHei",
+                "fontSizePx": 32,
+                "bold": true,
+                "color": "#0A397A"
+              }
+            ],
+            "align": "center"
+          }
+        ],
+        "verticalAlign": "middle",
+        "wrap": false
+      }
+    },
+    {
+      "id": "step-router",
+      "type": "roundRect",
+      "role": "node",
+      "bbox": [70, 230, 250, 120],
+      "z": 10,
+      "cornerRadiusPx": 12,
+      "fill": { "color": "#F4F8FF", "opacity": 1.0 },
+      "stroke": { "color": "#1B69C9", "widthPx": 2.0 },
+      "text": {
+        "paragraphs": [
+          {
+            "runs": [
+              {
+                "content": "01 Query 意图路由",
+                "fontEastAsia": "Microsoft YaHei",
+                "fontLatin": "Microsoft YaHei",
+                "fontSizePx": 20,
+                "bold": true,
+                "color": "#0B2F67"
+              }
+            ],
+            "align": "center"
+          },
+          {
+            "runs": [
+              {
+                "content": "问题拆解 + Dense/BM25 检索",
+                "fontEastAsia": "Microsoft YaHei",
+                "fontLatin": "Microsoft YaHei",
+                "fontSizePx": 14.5,
+                "bold": false,
+                "color": "#24415F"
+              }
+            ],
+            "align": "center",
+            "spaceBeforePx": 8
+          }
+        ],
+        "verticalAlign": "middle",
+        "wrap": false
+      }
+    },
+    {
+      "id": "step-sandbox",
+      "type": "roundRect",
+      "role": "node",
+      "bbox": [410, 230, 250, 120],
+      "z": 11,
+      "cornerRadiusPx": 12,
+      "fill": { "color": "#F5FAF2", "opacity": 1.0 },
+      "stroke": { "color": "#2F7A2D", "widthPx": 2.0 },
+      "text": {
+        "paragraphs": [
+          {
+            "runs": [
+              {
+                "content": "02 工具调用与重排",
+                "fontEastAsia": "Microsoft YaHei",
+                "fontLatin": "Microsoft YaHei",
+                "fontSizePx": 20,
+                "bold": true,
+                "color": "#205E24"
+              }
+            ],
+            "align": "center"
+          },
+          {
+            "runs": [
+              {
+                "content": "Cross-Encoder + Python 沙箱",
+                "fontEastAsia": "Microsoft YaHei",
+                "fontLatin": "Microsoft YaHei",
+                "fontSizePx": 14.5,
+                "bold": false,
+                "color": "#254B24"
+              }
+            ],
+            "align": "center",
+            "spaceBeforePx": 8
+          }
+        ],
+        "verticalAlign": "middle",
+        "wrap": false
+      }
+    },
+    {
+      "id": "step-critic",
+      "type": "diamond",
+      "role": "node",
+      "bbox": [740, 215, 200, 150],
+      "z": 12,
+      "fill": { "color": "#FFF8E7", "opacity": 1.0 },
+      "stroke": { "color": "#C88800", "widthPx": 2.0 },
+      "text": {
+        "paragraphs": [
+          {
+            "runs": [
+              {
+                "content": "证据一致性",
+                "fontEastAsia": "Microsoft YaHei",
+                "fontLatin": "Microsoft YaHei",
+                "fontSizePx": 16,
+                "bold": true,
+                "color": "#7A4B00"
+              }
+            ],
+            "align": "center"
+          },
+          {
+            "runs": [
+              {
+                "content": "≥ 0.90 ?",
+                "fontEastAsia": "Microsoft YaHei",
+                "fontLatin": "Microsoft YaHei",
+                "fontSizePx": 15,
+                "bold": true,
+                "color": "#7A4B00"
+              }
+            ],
+            "align": "center",
+            "spaceBeforePx": 4
+          }
+        ],
+        "verticalAlign": "middle",
+        "wrap": false
+      }
+    },
+    {
+      "id": "step-answer",
+      "type": "roundRect",
+      "role": "node",
+      "bbox": [1010, 230, 210, 120],
+      "z": 13,
+      "cornerRadiusPx": 12,
+      "fill": { "color": "#EEFDF4", "opacity": 1.0 },
+      "stroke": { "color": "#16803C", "widthPx": 2.0 },
+      "text": {
+        "paragraphs": [
+          {
+            "runs": [
+              {
+                "content": "03 带引用结构化输出",
+                "fontEastAsia": "Microsoft YaHei",
+                "fontLatin": "Microsoft YaHei",
+                "fontSizePx": 18,
+                "bold": true,
+                "color": "#14532D"
+              }
+            ],
+            "align": "center"
+          },
+          {
+            "runs": [
+              {
+                "content": "Citation Grounded",
+                "fontEastAsia": "Microsoft YaHei",
+                "fontLatin": "Microsoft YaHei",
+                "fontSizePx": 14,
+                "bold": false,
+                "color": "#166534"
+              }
+            ],
+            "align": "center",
+            "spaceBeforePx": 8
+          }
+        ],
+        "verticalAlign": "middle",
+        "wrap": false
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge-1-2",
+      "fromNode": "step-router",
+      "toNode": "step-sandbox",
+      "fromPort": "right",
+      "toPort": "left",
+      "points": [[320, 290], [410, 290]],
+      "routing": "straight",
+      "z": 20,
+      "stroke": { "color": "#1258A6", "widthPx": 3.0 },
+      "endArrow": "triangle"
+    },
+    {
+      "id": "edge-2-3",
+      "fromNode": "step-sandbox",
+      "toNode": "step-critic",
+      "fromPort": "right",
+      "toPort": "left",
+      "points": [[660, 290], [740, 290]],
+      "routing": "straight",
+      "z": 21,
+      "stroke": { "color": "#2F7A2D", "widthPx": 3.0 },
+      "endArrow": "triangle"
+    },
+    {
+      "id": "edge-3-4",
+      "fromNode": "step-critic",
+      "toNode": "step-answer",
+      "fromPort": "right",
+      "toPort": "left",
+      "points": [[940, 290], [1010, 290]],
+      "routing": "straight",
+      "z": 22,
+      "stroke": { "color": "#16803C", "widthPx": 3.0 },
+      "endArrow": "triangle"
+    },
+    {
+      "id": "edge-retry",
+      "fromNode": "step-critic",
+      "toNode": "step-router",
+      "fromPort": "bottom",
+      "toPort": "bottom",
+      "points": [[840, 365], [840, 470], [195, 470], [195, 350]],
+      "routing": "elbow",
+      "z": 23,
+      "stroke": { "color": "#E01E1E", "widthPx": 2.5, "dashArray": [6, 4] },
+      "endArrow": "triangle"
+    }
+  ]
+}

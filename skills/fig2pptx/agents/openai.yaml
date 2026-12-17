@@ -1,0 +1,6 @@
+interface:
+  display_name: "fig2pptx (Editable Diagram to PPTX)"
+  short_description: "Convert AI diagrams (SVG / Scene JSON) into layout-verified editable PowerPoint (.pptx) with native text, shapes, icons, and bound connectors."
+  default_prompt: "Convert this diagram into a truly editable native PowerPoint (.pptx) and verify layout quality."
+policy:
+  allow_implicit_invocation: true

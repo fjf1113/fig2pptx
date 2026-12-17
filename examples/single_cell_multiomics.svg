@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="920" viewBox="0 0 1600 920">
+  <title>Single-Cell Multi-Omics Analysis Workflow</title>
+  <desc>scRNA-seq and scATAC-seq joint integration, regulatory network inference, and spatial validation.</desc>
+
+  <defs>
+    <marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#1258A6"/>
+    </marker>
+    <marker id="arrow-green" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#2F7A2D"/>
+    </marker>
+    <marker id="arrow-amber" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#C88700"/>
+    </marker>
+    <marker id="arrow-red" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#E01E1E"/>
+    </marker>
+    <filter id="soft-shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#163A63" flood-opacity="0.12"/>
+    </filter>
+    <style>
+      text { font-family: "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+      .title { font-size: 38px; font-weight: 700; fill: #0A397A; text-anchor: middle; }
+      .stage-title { font-size: 23px; font-weight: 700; fill: #FFFFFF; text-anchor: middle; }
+      .card-title { font-size: 18px; font-weight: 700; fill: #0B2F67; text-anchor: middle; }
+      .card-sub { font-size: 14px; fill: #334155; text-anchor: middle; }
+      .green-text { font-size: 17px; font-weight: 700; fill: #205E24; text-anchor: middle; }
+      .amber-text { font-size: 17px; font-weight: 700; fill: #7A4B00; text-anchor: middle; }
+      .line-blue { fill: none; stroke: #1258A6; stroke-width: 2.8; marker-end: url(#arrow-blue); }
+      .line-green { fill: none; stroke: #2F7A2D; stroke-width: 2.6; marker-end: url(#arrow-green); }
+      .line-amber { fill: none; stroke: #C88700; stroke-width: 2.6; marker-end: url(#arrow-amber); }
+    </style>
+  </defs>
+
+  <rect id="background" x="0" y="0" width="1600" height="920" fill="#FFFFFF"/>
+
+  <text class="title" x="800" y="56">单细胞多组学联合分析与靶点发现工作流</text>
+  <path d="M1360 220 L1360 94 L240 94 L240 132" fill="none" stroke="#E01E1E" stroke-width="2.8" marker-end="url(#arrow-red)"/>
+  <rect x="520" y="76" width="560" height="36" rx="18" fill="#FFFFFF"/>
+  <text x="800" y="101" font-size="20" font-weight="700" fill="#E01E1E" text-anchor="middle">空间转录组验证反馈 → 批次校正与细胞亚群重注释</text>
+
+  <!-- Stage Panels -->
+  <g id="stage-panels">
+    <rect id="panel-omics" x="30" y="165" width="480" height="580" rx="14" fill="#FBFEFA" stroke="#6EA26B" stroke-width="1.5"/>
+    <rect id="panel-model" x="550" y="165" width="500" height="580" rx="14" fill="#FAFCFF" stroke="#6B9DDA" stroke-width="1.5"/>
+    <rect id="panel-valid" x="1090" y="165" width="480" height="580" rx="14" fill="#FFFCF5" stroke="#D69A22" stroke-width="1.5"/>
+
+    <rect x="70" y="136" width="400" height="48" rx="12" fill="#17651E" filter="url(#soft-shadow)"/>
+    <text class="stage-title" x="270" y="168">01　多模态建库与质控</text>
+
+    <rect x="595" y="136" width="410" height="48" rx="12" fill="#0B3A82" filter="url(#soft-shadow)"/>
+    <text class="stage-title" x="800" y="168">02　跨模态图谱表征学习</text>
+
+    <rect x="1130" y="136" width="400" height="48" rx="12" fill="#C88700" filter="url(#soft-shadow)"/>
+    <text class="stage-title" x="1330" y="168">03　调控网络与实验验证</text>
+  </g>
+
+  <!-- Left Panel Content -->
+  <g id="omics-cards">
+    <g id="card-scrna">
+      <rect x="65" y="230" width="410" height="84" rx="10" fill="#F6FBF5" stroke="#6A9A67" stroke-width="1.5"/>
+      <text class="green-text" x="285" y="266">10x Chromium scRNA-seq</text>
+      <text class="card-sub" x="285" y="294">双细胞剔除 (DoubletFinder) 与线粒体过滤</text>
+    </g>
+    <g id="card-scatac">
+      <rect x="65" y="355" width="410" height="84" rx="10" fill="#F6FBF5" stroke="#6A9A67" stroke-width="1.5"/>
+      <text class="green-text" x="285" y="391">scATAC-seq 开放染色质测序</text>
+      <text class="card-sub" x="285" y="419">TSS 富集度检验与 Peak 矩阵构建</text>
+    </g>
+    <g id="atlas-cylinder">
+      <rect x="170" y="510" width="200" height="96" fill="#24712A"/>
+      <ellipse cx="270" cy="510" rx="100" ry="18" fill="#2F7F35"/>
+      <ellipse cx="270" cy="606" rx="100" ry="18" fill="#1F6325"/>
+      <text x="270" y="552" font-size="18" font-weight="700" fill="#FFFFFF" text-anchor="middle"><tspan x="270">Cellxgene</tspan><tspan x="270" dy="26">标准化单细胞图谱库</tspan></text>
+    </g>
+    <path class="line-green" d="M270 314 L270 351"/>
+    <path class="line-green" d="M270 439 L270 490"/>
+  </g>
+
+  <!-- Center Panel Content -->
+  <g id="model-cards">
+    <g id="card-multivi">
+      <rect x="590" y="230" width="420" height="90" rx="10" fill="#F4F8FF" stroke="#1B69C9" stroke-width="1.6"/>
+      <text class="card-title" x="815" y="268">MultiVI / WNN 联合潜空间对齐</text>
+      <text class="card-sub" x="815" y="298">Harmony 去批次效应 + UMAP 拓扑降维</text>
+    </g>
+    <g id="card-trajectory">
+      <rect x="590" y="385" width="420" height="90" rx="10" fill="#F4F8FF" stroke="#1B69C9" stroke-width="1.6"/>
+      <text class="card-title" x="815" y="423">RNA Velocity 拟时序发育轨迹</text>
+      <text class="card-sub" x="815" y="453">scVelo 剪接动力学与命运分支推断</text>
+    </g>
+    <g id="card-cellchat">
+      <rect x="590" y="540" width="420" height="90" rx="10" fill="#F4F8FF" stroke="#1B69C9" stroke-width="1.6"/>
+      <text class="card-title" x="815" y="578">CellChat 配体-受体细胞通讯</text>
+      <text class="card-sub" x="815" y="608">微环境信号通路富集与关键互作识别</text>
+    </g>
+    <path class="line-blue" d="M475 272 L586 272"/>
+    <path class="line-blue" d="M800 320 L800 381"/>
+    <path class="line-blue" d="M800 475 L800 536"/>
+    <path d="M980 634 C980 695 620 695 620 634" fill="none" stroke="#1258A6" stroke-width="2.2" stroke-dasharray="6 5" marker-end="url(#arrow-blue)"/>
+    <text x="800" y="712" font-size="15" font-weight="700" fill="#1258A6" text-anchor="middle">亚群分辨率自检 → 超参数迭代聚类</text>
+  </g>
+
+  <!-- Right Panel Content -->
+  <g id="validation-cards">
+    <g id="card-scenic">
+      <rect x="1125" y="230" width="410" height="90" rx="10" fill="#FFFAF0" stroke="#D6981B" stroke-width="1.6"/>
+      <text class="amber-text" x="1345" y="268">SCENIC+ 增强子调控网络</text>
+      <text class="card-sub" x="1345" y="298">转录因子 Motif 绑定与靶基因因果推断</text>
+    </g>
+    <g id="card-spatial">
+      <rect x="1125" y="385" width="410" height="90" rx="10" fill="#FFFAF0" stroke="#D6981B" stroke-width="1.6"/>
+      <text class="amber-text" x="1345" y="423">Visium HD 空间原位映射</text>
+      <text class="card-sub" x="1345" y="453">组织切片免疫荧光共定位验证</text>
+    </g>
+    <g id="card-target">
+      <rect x="1125" y="540" width="410" height="90" rx="10" fill="#FFF7E5" stroke="#C88700" stroke-width="1.8"/>
+      <text class="amber-text" x="1345" y="578">候选治疗靶点与生物标志物</text>
+      <text class="card-sub" x="1345" y="608">CRISPR 敲除表型复现 + 临床队列生存分析</text>
+    </g>
+    <path class="line-amber" d="M1010 585 L1068 585 L1068 275 L1121 275"/>
+    <path class="line-amber" d="M1330 320 L1330 381"/>
+    <path class="line-amber" d="M1330 475 L1330 536"/>
+  </g>
+
+  <!-- Bottom Summary Banner -->
+  <rect x="30" y="785" width="1540" height="82" rx="14" fill="#F4F8FF" stroke="#6B9DDA" stroke-width="1.5"/>
+  <text x="800" y="835" font-size="21" font-weight="700" fill="#0A397A" text-anchor="middle">开源可复现工作流：FASTQ 原始测序 → AnnData/MuData 统一数据结构 → 空间多组学靶点验证</text>
+
+  <!-- Consolidated Linear Vector Icons -->
+  <g id="editable-vector-icons">
+    <g id="icon-scrna" transform="translate(86 258) scale(1.15)" fill="none" stroke="#2F7A2D" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 15c6.667-6 13.333 0 20-6"/>
+      <path d="M9 22c1.798-1.998 2.518-3.995 2.807-5.993"/>
+      <path d="M15 2c-1.798 1.998-2.518 3.995-2.807 5.993"/>
+    </g>
+    <g id="icon-scatac" transform="translate(86 383) scale(1.15)" fill="none" stroke="#2F7A2D" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/>
+      <path d="M6.453 15h11.094"/>
+      <path d="M8.5 2h7"/>
+    </g>
+    <g id="icon-multivi" transform="translate(612 260) scale(1.15)" fill="none" stroke="#1258A6" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="3"/>
+      <circle cx="19" cy="5" r="2"/>
+      <circle cx="5" cy="19" r="2"/>
+      <path d="M10.4 21.9a10 10 0 0 0 9.941-15.416"/>
+      <path d="M13.5 2.1a10 10 0 0 0-9.841 15.416"/>
+    </g>
+    <g id="icon-trajectory" transform="translate(612 415) scale(1.15)" fill="none" stroke="#1258A6" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 3v18h18"/>
+      <path d="m19 9-5 5-4-4-3 3"/>
+    </g>
+    <g id="icon-cellchat" transform="translate(612 570) scale(1.15)" fill="none" stroke="#1258A6" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="16" y="16" width="6" height="6" rx="1"/>
+      <rect x="2" y="16" width="6" height="6" rx="1"/>
+      <rect x="9" y="2" width="6" height="6" rx="1"/>
+      <path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/>
+      <path d="M12 12V8"/>
+    </g>
+    <g id="icon-scenic" transform="translate(1148 260) scale(1.15)" fill="none" stroke="#C88700" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="11" cy="11" r="8"/>
+      <path d="m21 21-4.3-4.3"/>
+    </g>
+    <g id="icon-spatial" transform="translate(1148 415) scale(1.15)" fill="none" stroke="#C88700" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 18h8"/>
+      <path d="M3 22h18"/>
+      <path d="M14 22a7 7 0 1 0 0-14h-1"/>
+      <path d="M9 12a2 2 0 0 1-2-2V6h6v4a2 2 0 0 1-2 2Z"/>
+    </g>
+    <g id="icon-target" transform="translate(1148 570) scale(1.15)" fill="none" stroke="#C88700" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>
+      <path d="m9 12 2 2 4-4"/>
+    </g>
+  </g>
+</svg>

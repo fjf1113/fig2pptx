@@ -1,0 +1,13 @@
+flowchart LR
+    subgraph S1 [01 靶点与序列设计]
+        A[PAM 位点扫描与候选 sgRNA] --> B[(GRCh38 基因组参考库)]
+    end
+    subgraph S2 [02 脱靶深度学习评估]
+        B --> C(染色质可及性与序列编码)
+        C --> D[CRISPR-Net 脱靶打分]
+    end
+    subgraph S3 [03 细胞编辑与测序验证]
+        D --> E{脱靶率 < 0.1% ?}
+        E -->|达标| F([高特异编辑细胞株交付])
+    end
+    E -.->|超标: 重新优化 sgRNA 序列| A

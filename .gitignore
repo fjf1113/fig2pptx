@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.venv/
+.pytest_cache/
+
+# Private / local-only test fixtures (never commit to public repo)
+tests/private_fixtures/
+
+# Generated artifacts & local outputs
+output/
+outputs/
+*.tmp
+~$*.pptx
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

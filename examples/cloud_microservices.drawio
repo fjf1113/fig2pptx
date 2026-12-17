@@ -1,0 +1,48 @@
+<mxfile host="Electron" version="24.0.0">
+  <diagram id="cloud-microservices" name="Cloud-Native Event-Driven Microservices">
+    <mxGraphModel dx="1280" dy="800" grid="1" gridSize="10" background="#FFFFFF">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="sg_edge" value="01 API Gateway &amp; Edge Security" style="swimlane;rounded=1;fillColor=#FAFCFF;strokeColor=#6B9DDA;fontColor=#0B3A82;fontSize=16;fontStyle=1;startSize=36;" vertex="1" parent="1">
+          <mxGeometry x="40" y="60" width="320" height="310" as="geometry"/>
+        </mxCell>
+        <mxCell id="gw" value="Envoy API Gateway&lt;br&gt;Rate Limit + mTLS" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F4F8FF;strokeColor=#1B69C9;fontColor=#0B2F67;fontSize=15;fontStyle=1;" vertex="1" parent="sg_edge">
+          <mxGeometry x="40" y="60" width="240" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="redis" value="Redis Session &amp;&lt;br&gt;Token Cache" style="shape=cylinder3;whiteSpace=wrap;html=1;fillColor=#E8F5E9;strokeColor=#2F7A2D;fontColor=#1B5E20;fontSize=15;fontStyle=1;" vertex="1" parent="sg_edge">
+          <mxGeometry x="70" y="185" width="180" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="svc_order" value="Order Orchestrator&lt;br&gt;gRPC + Saga State Machine" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F4F8FF;strokeColor=#1B69C9;fontColor=#0B2F67;fontSize=15;fontStyle=1;shadow=1;" vertex="1" parent="1">
+          <mxGeometry x="450" y="120" width="245" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="risk_check" value="Risk Score&lt;br&gt;&amp;le; 0.15 ?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFF8E7;strokeColor=#C88800;fontColor=#7A4B00;fontSize=15;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="775" y="105" width="170" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="kafka_ledger" value="Kafka Event Stream&lt;br&gt;&amp; PostgreSQL Ledger" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F5FAF2;strokeColor=#2F7A2D;fontColor=#205E24;fontSize=15;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1035" y="120" width="225" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#2F7A2D;strokeWidth=2;endArrow=block;" edge="1" parent="sg_edge" source="gw" target="redis">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e2" value="gRPC Request" style="strokeColor=#1258A6;strokeWidth=2.5;endArrow=block;fontSize=13;fontColor=#1258A6;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="gw" target="svc_order">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e3" style="strokeColor=#1258A6;strokeWidth=2.5;endArrow=block;" edge="1" parent="1" source="svc_order" target="risk_check">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e4" value="Pass" style="strokeColor=#2F7A2D;strokeWidth=2.5;endArrow=block;fontSize=13;fontColor=#2F7A2D;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="risk_check" target="kafka_ledger">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e5" value="Dead-Letter Queue &amp; Circuit Breaker" style="edgeStyle=orthogonalEdgeStyle;dashed=1;strokeColor=#E01E1E;strokeWidth=2.2;endArrow=block;exitX=0.5;exitY=1;entryX=0.5;entryY=1;fontSize=13;fontColor=#E01E1E;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="risk_check" target="redis">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="860" y="400"/>
+              <mxPoint x="200" y="400"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
