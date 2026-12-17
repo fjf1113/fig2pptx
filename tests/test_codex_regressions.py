@@ -331,3 +331,184 @@ def test_p1_drawio_relative_child_and_edge_label_and_slide_mode_forwarding(tmp_p
     elbl = next(n for n in scene.nodes if n.text and "gRPC" in n.text.plain_text)
     # Edge spans x=160..340, midpoint x=250 -> label center should be near x=250
     assert 200.0 <= (elbl.bbox[0] + elbl.bbox[2] / 2.0) <= 300.0
+
+
+def test_r2_browser_offline_csp_header_tag_and_no_localhost_exclusion(tmp_path: Path) -> None:
+    from fig2pptx.renderers.browser import OFFLINE_BROWSER_FLAGS, inject_offline_html_guards
+
+    assert all("EXCLUDE localhost" not in f for f in OFFLINE_BROWSER_FLAGS)
+
+    # HTML lacking <head> but containing <header>, inline <script>, and <meta http-equiv="refresh">
+    raw = (
+        '<html><body><header>Title</header>'
+        '<meta http-equiv="refresh" content="0;url=http://evil.test"/>'
+        '<script>fetch("http://127.0.0.1:8080/leak")</script></body></html>'
+    )
+    guarded_shot = inject_offline_html_guards(raw, base_dir=tmp_path)
+    assert "refresh" not in guarded_shot.lower()
+    assert "script-src 'none'" in guarded_shot
+    assert "form-action 'none'" in guarded_shot
+    # Must inject <head> BEFORE <body>, NEVER inside <header>
+    assert guarded_shot.index("Content-Security-Policy") < guarded_shot.index("<header>")
+
+    guarded_probe = inject_offline_html_guards(raw, base_dir=tmp_path, extra_script_js="console.log(1);")
+    assert "script-src 'nonce-" in guarded_probe
+    assert "script-src 'unsafe-inline'" not in guarded_probe
+
+
+def test_r2_direct_api_path_escape_spoofed_sourcefile_and_sidecar_protection(tmp_path: Path) -> None:
+    secret_img = tmp_path / "secret.png"
+    Image.new("RGB", (16, 16), (255, 0, 0)).save(secret_img)
+
+    work = tmp_path / "work"
+    work.mkdir()
+    evil_json = work / "evil.json"
+    # Attacker tries to spoof metadata.sourceFile to tmp_path to read ../secret.png via direct API
+    SceneGraph(
+        canvas=CanvasSpec(width=400, height=300),
+        nodes=[SceneNode(id="img1", type="image", bbox=(10, 10, 50, 50), imagePath="../secret.png")],
+        metadata={"sourceFile": str(tmp_path / "fake.json")},
+    ).save(evil_json)
+
+    with pytest.raises(ValueError, match="SECURITY_PATH_OUT_OF_BOUNDS"):
+        import_diagram(evil_json)
+
+    # Direct SceneGraph.load + export_pptx must also block traversal outside evil_json.parent
+    loaded = SceneGraph.load(evil_json)
+    with pytest.raises(ValueError, match="SECURITY_PATH_OUT_OF_BOUNDS"):
+        export_pptx(loaded, work / "out.pptx")
+
+    # Referenced image named report_rendered.png must be protected by _safe_sidecar_path
+    from fig2pptx.quality.repair import _safe_sidecar_path
+
+    ref_img = work / "report_rendered.png"
+    Image.new("RGB", (32, 32), (10, 20, 30)).save(ref_img)
+    safe = _safe_sidecar_path(work / "report_rendered.png", {work / "report.json", ref_img})
+    assert safe.resolve() != ref_img.resolve()
+
+
+def test_r2_hidden_tspan_icon_zorder_and_rotated_text_center(tmp_path: Path) -> None:
+    svg = tmp_path / "r2.svg"
+    svg.write_text(
+        """<svg xmlns="http://www.w3.org/2000/svg" width="500" height="400">
+        <text x="40" y="60">Keep <tspan display="none">SECRET_1</tspan><tspan visibility="hidden">SECRET_2</tspan> Tail</text>
+        <g id="layered_icon" fill="#FF0000">
+          <rect x="20" y="100" width="20" height="20"/>
+          <circle cx="30" cy="110" r="8" fill="#0000FF"/>
+          <path d="M 25 105 L 35 115" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+          <rect x="28" y="108" width="4" height="4" fill="#FF0000"/>
+        </g>
+        <text x="40" y="300" transform="rotate(-90 40 300)" font-size="16">Y-Axis Long Label</text>
+        </svg>""",
+        encoding="utf-8",
+    )
+    scene = import_svg(svg)
+    all_txt = "\n".join(n.text.plain_text for n in scene.nodes if n.text)
+    assert "Keep" in all_txt
+    assert "Tail" in all_txt
+    assert "SECRET_1" not in all_txt
+    assert "SECRET_2" not in all_txt
+
+    # Layered icon: red -> blue -> hollow white stroke (fill=None!) -> red = 4 ordered vector nodes
+    icon_nodes = [n for n in scene.nodes if n.role == "icon"]
+    assert len(icon_nodes) == 4
+    assert icon_nodes[0].fill is not None and icon_nodes[0].fill.color == "#FF0000"
+    assert icon_nodes[1].fill is not None and icon_nodes[1].fill.color == "#0000FF"
+    assert icon_nodes[2].fill is None  # explicit fill="none" must NOT inherit parent #FF0000!
+    assert icon_nodes[3].fill is not None and icon_nodes[3].fill.color == "#FF0000"
+
+    # Rotated -90deg (=270deg) left-aligned text at (40, 300): center should be ABOVE y=300, NOT at y~290!
+    rot_txt = next(n for n in scene.nodes if n.text and "Y-Axis Long Label" in n.text.plain_text)
+    assert abs((rot_txt.rotationDeg % 360.0) - 270.0) < 0.5
+    center_y = rot_txt.bbox[1] + rot_txt.bbox[3] / 2.0
+    assert center_y < 270.0
+
+
+def test_r2_medium_fixes_validator_drawio_mermaid_slidemode_and_portable_ir(tmp_path: Path) -> None:
+    from fig2pptx.importers.scene_json import load_scene_json
+    from fig2pptx.ir.schema import TextParagraph, TextRun
+    from fig2pptx.ir.validator import validate_scene
+
+    # #5: Full-slide image carrying fake text on itself MUST still trigger FULL_SLIDE_RASTER_VIOLATION
+    img = tmp_path / "bg.png"
+    Image.new("RGB", (400, 300), (220, 220, 220)).save(img)
+    fake_scene = SceneGraph(
+        canvas=CanvasSpec(width=400, height=300),
+        nodes=[
+            SceneNode(
+                id="bg",
+                type="image",
+                bbox=(0, 0, 400, 300),
+                imagePath=str(img),
+                text=TextBlock(paragraphs=[TextParagraph(runs=[TextRun(content="Not actually rendered")])]),
+            )
+        ],
+    )
+    val = validate_scene(fake_scene, base_dir=tmp_path, allowed_roots=[tmp_path])
+    assert any(e.code == "FULL_SLIDE_RASTER_VIOLATION" for e in val.errors)
+
+    # #6 + #11: Draw.io visible extra non-vertex layer + vertical edge normal-offset label
+    dio = tmp_path / "layers.drawio"
+    dio.write_text(
+        """<mxfile><diagram name="P1"><mxGraphModel><root>
+        <mxCell id="0"/><mxCell id="1" parent="0"/>
+        <mxCell id="layer2" value="Visible Layer 2" parent="0"/>
+        <mxCell id="n1" value="Top" style="rounded=1;" vertex="1" parent="layer2">
+          <mxGeometry x="100" y="20" width="100" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="n2" value="Bottom" style="rounded=1;" vertex="1" parent="layer2">
+          <mxGeometry x="100" y="220" width="100" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="e1" value="Step" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="layer2" source="n1" target="n2">
+          <mxGeometry x="-0.5" y="25" relative="1" as="geometry"><mxPoint as="offset"/></mxGeometry>
+        </mxCell>
+        </root></mxGraphModel></diagram></mxfile>""",
+        encoding="utf-8",
+    )
+    res_d = convert_with_verification(dio, tmp_path / "layers.pptx", verify=False)
+    assert res_d.pptx_path.exists()
+    # Vertical downward edge (x=150, y=60..220): normal is (-1, 0), so y=25 offsets x left of 150!
+    step_lbl = next(n for n in res_d.scene.nodes if n.text and "Step" in n.text.plain_text)
+    lbl_cx = step_lbl.bbox[0] + step_lbl.bbox[2] / 2.0
+    assert lbl_cx < 140.0
+
+    # #7 + #8 + #15: Scene JSON preserves slideMode="match" by default, portable cross-dir re-conversion,
+    # and positional load_scene_json(path, True) sets strict=True
+    src_dir = tmp_path / "diagrams"
+    out_dir = tmp_path / "out_dir"
+    src_dir.mkdir()
+    icon = src_dir / "icon.png"
+    Image.new("RGB", (24, 24), (18, 88, 166)).save(icon)
+    s_path = src_dir / "custom_ratio.json"
+    SceneGraph(
+        canvas=CanvasSpec(width=1000, height=500, slideMode="match"),
+        nodes=[
+            SceneNode(id="ic", type="image", bbox=(20, 20, 40, 40), imagePath="icon.png"),
+            SceneNode(
+                id="t",
+                type="text",
+                bbox=(80, 20, 200, 40),
+                text=TextBlock(paragraphs=[TextParagraph(runs=[TextRun(content="Title")])]),
+            ),
+        ],
+    ).save(s_path)
+
+    # Positional strict=True must still work cleanly
+    loaded_strict = load_scene_json(s_path, True)
+    assert loaded_strict.canvas.slideMode == "match"
+
+    # Converting without explicit slide_mode preserves "match" and produces portable output scene.json
+    res1 = convert_with_verification(s_path, out_dir / "demo.pptx", verify=False)
+    assert res1.scene.canvas.slideMode == "match"
+    # Re-converting the exported out_dir/demo_scene.json MUST succeed without missing-file errors!
+    res2 = convert_with_verification(res1.scene_path, out_dir / "demo_reconvert.pptx", verify=False)
+    assert res2.pptx_path.exists()
+
+    # #14: Mermaid apostrophe inside label must NOT swallow arrow
+    mmd = tmp_path / "apos.mmd"
+    mmd.write_text("graph LR\n  A[User's request] --> B[Bob's reply]\n", encoding="utf-8")
+    s_mmd = import_mermaid(mmd)
+    mmd_texts = [n.text.plain_text for n in s_mmd.nodes if n.text]
+    assert "User's request" in mmd_texts
+    assert "Bob's reply" in mmd_texts
+    assert len(s_mmd.edges) == 1

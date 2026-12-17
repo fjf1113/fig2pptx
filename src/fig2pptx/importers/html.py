@@ -313,8 +313,9 @@ def _extract_dom_via_browser(
         raise RuntimeError("No local Edge/Chrome executable found for HTML DOM layout extraction.")
 
     raw_html = html_path.read_text(encoding="utf-8", errors="replace")
-    script_tag = f"<script>{_DOM_EXTRACTOR_JS}</script>"
-    injected = inject_offline_html_guards(raw_html, base_dir=html_path.parent, extra_body_script=script_tag)
+    injected = inject_offline_html_guards(
+        raw_html, base_dir=html_path.parent, extra_script_js=_DOM_EXTRACTOR_JS
+    )
 
     with tempfile.TemporaryDirectory(prefix="fig2pptx_html_") as tmp:
         probe_html = Path(tmp) / "probe.html"
@@ -350,9 +351,9 @@ def import_html(
     slide_mode: Literal["16:9", "match"] = "16:9",
     viewport_width: int = 1600,
     viewport_height: int = 1000,
-    consolidate_icons: bool = True,
     assets_dir: Optional[str | Path] = None,
     font_resolver: Optional[FontResolver] = None,
+    consolidate_icons: bool = True,
 ) -> SceneGraph:
     """Import an HTML/CSS diagram into SceneGraph IR."""
     html_p = Path(path).resolve()
@@ -550,9 +551,12 @@ def import_html(
         if src.startswith("data:image/"):
             m_b64 = re.match(r"data:image/([a-zA-Z0-9+\-.]+);base64,(.+)", src, flags=re.S)
             if m_b64:
+                import hashlib
+
                 raw_bytes = base64.b64decode(m_b64.group(2))
                 work_assets.mkdir(parents=True, exist_ok=True)
-                out_f = work_assets / f"html_img_{i_idx}.png"
+                digest = hashlib.sha256(raw_bytes).hexdigest()[:10]
+                out_f = work_assets / f"html_img_{i_idx}_{digest}.png"
                 try:
                     with Image.open(io.BytesIO(raw_bytes)) as pil_im:
                         pil_im.convert("RGBA").save(out_f, format="PNG")
@@ -692,7 +696,7 @@ def import_html(
     nodes.sort(key=lambda n: n.z)
     edges.sort(key=lambda e: e.z)
 
-    return SceneGraph(
+    scene = SceneGraph(
         schemaVersion="0.1",
         title=dom.get("title") or html_p.stem,
         canvas=CanvasSpec(
@@ -704,5 +708,12 @@ def import_html(
         ),
         nodes=nodes,
         edges=edges,
-        metadata={"sourceFile": str(html_p), "importer": "html"},
+        metadata={
+            "sourceFile": str(html_p),
+            "importer": "html",
+            "viewportWidth": viewport_width,
+            "viewportHeight": viewport_height,
+        },
     )
+    scene._trusted_resource_roots = [html_p.parent.resolve(), work_assets.resolve()]
+    return scene

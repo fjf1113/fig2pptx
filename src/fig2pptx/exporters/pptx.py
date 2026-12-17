@@ -249,11 +249,25 @@ def export_pptx(
     )
 
     eff_base = base_dir
-    if eff_base is None and scene.metadata.get("sourceFile"):
+    if eff_base is None and scene._trusted_resource_roots:
+        eff_base = scene._trusted_resource_roots[0]
+    elif eff_base is None and scene.metadata.get("sourceFile"):
         try:
             eff_base = Path(str(scene.metadata["sourceFile"])).resolve().parent
         except OSError:
             eff_base = None
+
+    eff_allowed_roots: Optional[list[Path]]
+    if allowed_roots is not None:
+        eff_allowed_roots = [Path(r).resolve() for r in allowed_roots]
+    elif scene._trusted_resource_roots:
+        eff_allowed_roots = [Path(r).resolve() for r in scene._trusted_resource_roots]
+        if base_dir is not None:
+            eff_allowed_roots.append(Path(base_dir).resolve())
+    elif eff_base is not None:
+        eff_allowed_roots = [Path(eff_base).resolve()]
+    else:
+        eff_allowed_roots = None
 
     spTree = slide.shapes._spTree
     stats = ExportStats(total_nodes=len(scene.nodes), total_edges=len(scene.edges))
@@ -276,9 +290,9 @@ def export_pptx(
         if n.type == "image":
             if not n.imagePath:
                 continue
-            rp, err = resolve_safe_resource_path(n.imagePath, base_dir=eff_base, allowed_roots=allowed_roots)
+            rp, err = resolve_safe_resource_path(n.imagePath, base_dir=eff_base, allowed_roots=eff_allowed_roots)
             if err is not None:
-                raise ValueError(f"Blocked image resource on node '{n.id}': {err}")
+                raise ValueError(f"[SECURITY_PATH_OUT_OF_BOUNDS] Blocked image resource on node '{n.id}': {err}")
             if rp is None or not rp.exists():
                 raise FileNotFoundError(f"Missing image resource for node '{n.id}': {rp or n.imagePath}")
             resolved_images[n.id] = rp

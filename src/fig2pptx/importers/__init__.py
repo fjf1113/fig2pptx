@@ -65,22 +65,25 @@ def import_diagram(path: str | Path, **kwargs: Any) -> SceneGraph:
         json_kwargs = {k: v for k, v in kwargs.items() if k in {"slide_mode", "strict"}}
         return load_scene_json(p, **json_kwargs)
 
+    # For non-JSON formats, omit slide_mode when None so each importer's default ("16:9") applies
+    eff_kwargs = {k: v for k, v in kwargs.items() if not (k == "slide_mode" and v is None)}
+
     if ext in _DRAWIO_EXTS or (ext == ".xml" and _looks_like_drawio_xml(p)):
         dio_kwargs = {
-            k: v for k, v in kwargs.items() if k in {"slide_mode", "page_index", "font_resolver"}
+            k: v for k, v in eff_kwargs.items() if k in {"slide_mode", "page_index", "font_resolver"}
         }
         return import_drawio(p, **dio_kwargs)
 
     if ext in _MERMAID_EXTS or (ext == ".md" and _looks_like_fenced_mermaid(p)):
         mmd_kwargs = {
-            k: v for k, v in kwargs.items() if k in {"slide_mode", "font_resolver"}
+            k: v for k, v in eff_kwargs.items() if k in {"slide_mode", "font_resolver"}
         }
         return import_mermaid(p, **mmd_kwargs)
 
     if ext == ".svg":
         svg_kwargs = {
             k: v
-            for k, v in kwargs.items()
+            for k, v in eff_kwargs.items()
             if k in {"slide_mode", "consolidate_icons", "attach_text_to_shapes", "font_resolver"}
         }
         return import_svg(p, **svg_kwargs)
@@ -88,7 +91,7 @@ def import_diagram(path: str | Path, **kwargs: Any) -> SceneGraph:
     if ext in _HTML_EXTS:
         html_kwargs = {
             k: v
-            for k, v in kwargs.items()
+            for k, v in eff_kwargs.items()
             if k in {"slide_mode", "viewport_width", "viewport_height", "consolidate_icons", "assets_dir", "font_resolver"}
         }
         return import_html(p, **html_kwargs)
@@ -96,7 +99,7 @@ def import_diagram(path: str | Path, **kwargs: Any) -> SceneGraph:
     if ext in _BITMAP_EXTS:
         bmp_kwargs = {
             k: v
-            for k, v in kwargs.items()
+            for k, v in eff_kwargs.items()
             if k in {"slide_mode", "bitmap_mode", "attach_text_to_shapes", "assets_dir", "min_ocr_conf", "font_resolver"}
         }
         return import_bitmap(p, **bmp_kwargs)

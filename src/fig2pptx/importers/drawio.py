@@ -394,6 +394,7 @@ def import_drawio(
     nodes: list[SceneNode] = []
     edges: list[SceneEdge] = []
     vertex_bboxes: dict[str, tuple[float, float, float, float]] = {}
+    emitted_vertex_ids = {v.id for v in vertices}
 
     z_cursor = 10
     for v in vertices:
@@ -513,7 +514,7 @@ def import_drawio(
                 role=role,
                 bbox=bbox,
                 z=z_cursor,
-                parentId=f"cell_{v.parent}" if (v.parent and v.parent not in ("0", "1") and v.parent in cells) else None,
+                parentId=f"cell_{v.parent}" if (v.parent and v.parent in emitted_vertex_ids) else None,
                 cornerRadiusPx=corner_r,
                 fill=fill,
                 stroke=stroke,
@@ -605,19 +606,23 @@ def import_drawio(
         )
         z_cursor += 1
 
-        # Emit edge text labels (preserving relative position & offset along polyline)
+        # Emit edge text labels (preserving relative position & normal-vector offset along polyline)
         label_specs: list[tuple[str, str, float, float, float, float]] = []
         if e.label.strip():
-            label_specs.append((e.label, e.style_str, 0.0, 0.0, e.offset_x, e.offset_y))
+            edge_rel_x = e.x if e.relative else 0.0
+            edge_rel_y = e.y if e.relative else 0.0
+            label_specs.append((e.label, e.style_str, edge_rel_x, edge_rel_y, e.offset_x, e.offset_y))
         for ch_lbl in edge_child_labels.get(e.id, []):
             if ch_lbl.label.strip():
                 rel_t = ch_lbl.x if ch_lbl.relative else 0.0
                 rel_y = ch_lbl.y if ch_lbl.relative else 0.0
                 label_specs.append((ch_lbl.label, ch_lbl.style_str, rel_t, rel_y, ch_lbl.offset_x, ch_lbl.offset_y))
 
-        def point_along_polyline(polyline: list[tuple[float, float]], frac: float) -> tuple[float, float]:
+        def point_and_normal_along_polyline(
+            polyline: list[tuple[float, float]], frac: float
+        ) -> tuple[float, float, float, float]:
             if len(polyline) < 2:
-                return polyline[0]
+                return (polyline[0][0], polyline[0][1], 0.0, 1.0)
             frac = max(0.0, min(1.0, frac))
             seg_lens = [
                 math.hypot(polyline[i + 1][0] - polyline[i][0], polyline[i + 1][1] - polyline[i][1])
@@ -625,17 +630,24 @@ def import_drawio(
             ]
             total = sum(seg_lens)
             if total <= 1e-6:
-                return polyline[0]
+                return (polyline[0][0], polyline[0][1], 0.0, 1.0)
             target_d = frac * total
             acc = 0.0
             for i, sl in enumerate(seg_lens):
                 if acc + sl >= target_d or i == len(seg_lens) - 1:
-                    local_t = (target_d - acc) / max(sl, 1e-6)
                     x_a, y_a = polyline[i]
                     x_b, y_b = polyline[i + 1]
-                    return (x_a + local_t * (x_b - x_a), y_a + local_t * (y_b - y_a))
+                    dx, dy = x_b - x_a, y_b - y_a
+                    seg_len = max(sl, 1e-6)
+                    local_t = (target_d - acc) / seg_len
+                    px = x_a + local_t * dx
+                    py = y_a + local_t * dy
+                    # Unit normal perpendicular to segment direction (for horizontal dx>0: nx=0, ny=1)
+                    nx = -dy / seg_len
+                    ny = dx / seg_len
+                    return (px, py, nx, ny)
                 acc += sl
-            return polyline[-1]
+            return (polyline[-1][0], polyline[-1][1], 0.0, 1.0)
 
         for l_idx, (raw_lbl, l_style, rel_x, rel_y, loff_x, loff_y) in enumerate(label_specs):
             lines, l_b, l_i = _clean_html_label(raw_lbl)
@@ -647,11 +659,12 @@ def import_drawio(
             bg_lbl = _normalize_hex(lkv.get("labelBackgroundColor", kv.get("labelBackgroundColor")), default="#FFFFFF")
             fp = resolver.resolve(lkv.get("fontFamily", kv.get("fontFamily")))
 
-            # Draw.io relative x in [-1, 1] maps to [0.0, 1.0] along the polyline
+            # Draw.io relative x in [-1, 1] maps to [0.0, 1.0] along the polyline;
+            # relative y offsets perpendicular (normal) to the edge segment.
             frac = max(0.05, min(0.95, 0.5 * (rel_x + 1.0)))
-            base_x, base_y = point_along_polyline(pts, frac)
-            mx_pt = base_x + loff_x
-            my_pt = base_y + rel_y + loff_y
+            base_x, base_y, nx, ny = point_and_normal_along_polyline(pts, frac)
+            mx_pt = base_x + rel_y * nx + loff_x
+            my_pt = base_y + rel_y * ny + loff_y
 
             paras = [
                 TextParagraph(

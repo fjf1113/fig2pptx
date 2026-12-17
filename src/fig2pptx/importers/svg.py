@@ -414,11 +414,18 @@ class _SvgParserContext:
     def _emit_icon_group(
         self, g_el: ET.Element, style: dict[str, str], transform: Affine2D, group_id: Optional[str]
     ) -> None:
-        # Group child subpaths by effective (fill, stroke) so monochrome icons (even when styled on
-        # children rather than <g>) consolidate cleanly, and multi-color icons preserve all colors!
-        buckets: dict[tuple[Optional[str], Optional[float], Optional[str], Optional[float]], tuple[Optional[FillStyle], Optional[StrokeStyle], list[VectorSubPath], list[list[Any]]]] = {}
-        group_fill = self._build_fill(style, default_fill="none")
-        group_stroke = self._build_stroke(style, transform)
+        # Merge only CONSECUTIVE child subpaths sharing the exact same effective (fill, stroke) so
+        # monochrome icons consolidate into 1 vector shape while multi-color / layered icons preserve
+        # exact paint order AND explicit fill="none" / stroke="none" overrides.
+        runs: list[
+            tuple[
+                tuple[Optional[str], Optional[float], Optional[str], Optional[float]],
+                Optional[FillStyle],
+                Optional[StrokeStyle],
+                list[VectorSubPath],
+                list[list[Any]],
+            ]
+        ] = []
 
         for ch in g_el:
             ch_style = self.compute_style(ch, style)
@@ -428,10 +435,9 @@ class _SvgParserContext:
             if not cmds:
                 continue
             closed = any(c[0] == "Z" for c in cmds)
-            ch_fill = self._build_fill(ch_style, default_fill="none")
-            ch_stroke = self._build_stroke(ch_style, transform)
-            eff_fill = ch_fill if ch_fill is not None else group_fill
-            eff_stroke = ch_stroke if ch_stroke is not None else group_stroke
+            # ch_style already inherits parent <g> fill/stroke while respecting explicit fill="none"
+            eff_fill = self._build_fill(ch_style, default_fill="none")
+            eff_stroke = self._build_stroke(ch_style, transform)
             if eff_fill is None and eff_stroke is None:
                 continue
 
@@ -441,16 +447,18 @@ class _SvgParserContext:
                 eff_stroke.color if eff_stroke else None,
                 round(eff_stroke.widthPx, 2) if eff_stroke else None,
             )
-            if key not in buckets:
-                buckets[key] = (eff_fill, eff_stroke, [], [])
-            buckets[key][2].append(VectorSubPath(commands=cmds, closed=closed, fill=eff_fill, stroke=eff_stroke))
-            buckets[key][3].extend(cmds)
+            sp = VectorSubPath(commands=cmds, closed=closed, fill=eff_fill, stroke=eff_stroke)
+            if runs and runs[-1][0] == key:
+                runs[-1][3].append(sp)
+                runs[-1][4].extend(cmds)
+            else:
+                runs.append((key, eff_fill, eff_stroke, [sp], list(cmds)))
 
-        if not buckets:
+        if not runs:
             return
 
         el_id = g_el.attrib.get("id")
-        for b_idx, (b_fill, b_stroke, subpaths, all_cmds) in enumerate(buckets.values()):
+        for b_idx, (_, b_fill, b_stroke, subpaths, all_cmds) in enumerate(runs):
             bx, by, bw, bh = path_bbox(all_cmds)
             bw = max(bw, 1.0)
             bh = max(bh, 1.0)
@@ -745,35 +753,39 @@ class _SvgParserContext:
                 line_groups.append((cur_x, cur_y, [make_run(el.text.strip("\r\n"), style)]))
             for ts in tspans:
                 ts_style = self.compute_style(ts, style)
+                ts_hidden = (
+                    ts_style.get("display") == "none" or ts_style.get("visibility") == "hidden"
+                )
                 prev_y = cur_y
                 has_explicit_break = False
-                if "x" in ts.attrib:
-                    new_x = _parse_float(ts.attrib["x"], cur_x)
-                    if line_groups and abs(new_x - cur_x) < 1e-6 and ("dy" in ts.attrib or "y" in ts.attrib):
-                        has_explicit_break = True
-                    cur_x = new_x
-                if "dx" in ts.attrib:
-                    cur_x += _parse_float(ts.attrib["dx"], 0.0)
-                if "y" in ts.attrib:
-                    new_y = _parse_float(ts.attrib["y"], cur_y)
-                    if abs(new_y - prev_y) > 1.0:
-                        has_explicit_break = True
-                    cur_y = new_y
-                if "dy" in ts.attrib:
-                    dy_val = _parse_float(ts.attrib["dy"], 0.0)
-                    cur_y += dy_val
-                    if abs(dy_val) > 1.0:
-                        has_explicit_break = True
+                if not ts_hidden:
+                    if "x" in ts.attrib:
+                        new_x = _parse_float(ts.attrib["x"], cur_x)
+                        if line_groups and abs(new_x - cur_x) < 1e-6 and ("dy" in ts.attrib or "y" in ts.attrib):
+                            has_explicit_break = True
+                        cur_x = new_x
+                    if "dx" in ts.attrib:
+                        cur_x += _parse_float(ts.attrib["dx"], 0.0)
+                    if "y" in ts.attrib:
+                        new_y = _parse_float(ts.attrib["y"], cur_y)
+                        if abs(new_y - prev_y) > 1.0:
+                            has_explicit_break = True
+                        cur_y = new_y
+                    if "dy" in ts.attrib:
+                        dy_val = _parse_float(ts.attrib["dy"], 0.0)
+                        cur_y += dy_val
+                        if abs(dy_val) > 1.0:
+                            has_explicit_break = True
 
-                txt = (ts.text or "").strip("\r\n")
-                if txt:
-                    run_obj = make_run(txt, ts_style)
-                    if not line_groups or has_explicit_break:
-                        line_groups.append((cur_x, cur_y, [run_obj]))
-                    else:
-                        line_groups[-1][2].append(run_obj)
+                    txt = (ts.text or "").strip("\r\n")
+                    if txt:
+                        run_obj = make_run(txt, ts_style)
+                        if not line_groups or has_explicit_break:
+                            line_groups.append((cur_x, cur_y, [run_obj]))
+                        else:
+                            line_groups[-1][2].append(run_obj)
 
-                # Preserve trailing text after </tspan> in the same line!
+                # Preserve trailing text after </tspan> (belongs to parent <text>, not hidden <tspan>)
                 tail_txt = (ts.tail or "").strip("\r\n")
                 if tail_txt:
                     tail_run = make_run(tail_txt, style)
@@ -793,9 +805,12 @@ class _SvgParserContext:
         for idx_l, (_, _, runs) in enumerate(line_groups):
             lh: Optional[float] = None
             if idx_l + 1 < len(transformed_pts):
-                dy = transformed_pts[idx_l + 1][1] - transformed_pts[idx_l][1]
-                if dy > 1.0:
-                    lh = dy
+                step_dist = math.hypot(
+                    transformed_pts[idx_l + 1][0] - transformed_pts[idx_l][0],
+                    transformed_pts[idx_l + 1][1] - transformed_pts[idx_l][1],
+                )
+                if step_dist > 1.0:
+                    lh = step_dist
             p = TextParagraph(runs=runs, align=align, lineHeightPx=lh)
             paragraphs.append(p)
             line_metrics.append(measure_paragraph_px(p, resolver=self.font_resolver))
@@ -806,22 +821,34 @@ class _SvgParserContext:
 
         max_w = max(m.width_px for m in line_metrics)
         first_x, first_y = transformed_pts[0]
-        last_y = transformed_pts[-1][1]
         first_m = line_metrics[0]
         last_m = line_metrics[-1]
 
-        top_y = first_y - first_m.ascent_px
-        bottom_y = last_y + last_m.descent_px
-        height = max(bottom_y - top_y, first_m.height_px)
+        # Compute unrotated box in local coordinates, then map its CENTER through transform
+        # so PowerPoint's center-based rotation aligns with SVG's anchor-based rotation!
+        scale_s = max(transform.avg_scale, 1e-6)
+        local_first_x, local_first_y, _ = line_groups[0]
+        local_last_y = line_groups[-1][1]
+        local_top = local_first_y - first_m.ascent_px / scale_s
+        local_bottom = local_last_y + last_m.descent_px / scale_s
+        height = max((local_bottom - local_top) * scale_s, first_m.height_px)
+        local_h = height / scale_s
 
-        # Add generous horizontal breathing room (+10% + 10px) for standalone boxes to prevent wrapping
+        # Add generous horizontal breathing room (+10% + 12px) for standalone boxes to prevent wrapping
         padded_w = max_w * 1.10 + 12.0
+        local_w = padded_w / scale_s
         if align == "center":
-            box_x = first_x - padded_w / 2.0
+            local_left = local_first_x - local_w / 2.0
         elif align == "right":
-            box_x = first_x - padded_w
+            local_left = local_first_x - local_w
         else:
-            box_x = first_x - 4.0
+            local_left = local_first_x - 4.0 / scale_s
+
+        local_cx = local_left + local_w / 2.0
+        local_cy = local_top + local_h / 2.0
+        world_cx, world_cy = transform.apply(local_cx, local_cy)
+        box_x = world_cx - padded_w / 2.0
+        top_y = world_cy - height / 2.0
 
         el_id = el.attrib.get("id")
         tid = self.unique_id(

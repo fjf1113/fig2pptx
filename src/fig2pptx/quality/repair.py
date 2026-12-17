@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Optional
+import shutil
+from typing import Iterable, Literal, Optional
 
 from fig2pptx.exporters.pptx import export_pptx
 from fig2pptx.importers import import_diagram
 from fig2pptx.ir.schema import SceneGraph
-from fig2pptx.ir.validator import validate_scene
+from fig2pptx.ir.validator import resolve_safe_resource_path, validate_scene
 from fig2pptx.quality.inspector import QualityReport, inspect_conversion
 from fig2pptx.quality.visual_diff import VisualDiffReport, compare_rendered_images
 from fig2pptx.renderers.browser import (
@@ -37,11 +38,56 @@ class PipelineResult:
     scene: SceneGraph
 
 
-def _safe_sidecar_path(candidate: Path, protected_input: Path) -> Path:
-    """Prevent sidecar artifacts (scene.json / report.json / PNGs) from overwriting the input file."""
-    if candidate.resolve() == protected_input.resolve():
-        return candidate.with_name(f"{candidate.stem}_exported{candidate.suffix}")
-    return candidate
+def _safe_sidecar_path(candidate: Path, protected_paths: Iterable[Path]) -> Path:
+    """Prevent sidecar artifacts (scene.json / report.json / PNGs) from overwriting inputs or referenced assets."""
+    protected = {p.resolve() for p in protected_paths}
+    cur = candidate
+    counter = 1
+    while cur.resolve() in protected:
+        suffix_tag = "_exported" if counter == 1 else f"_exported_{counter}"
+        cur = candidate.with_name(f"{candidate.stem}{suffix_tag}{candidate.suffix}")
+        counter += 1
+    return cur
+
+
+def _prepare_portable_scene_for_save(
+    scene: SceneGraph,
+    scene_target: Path,
+    base_dir: Path,
+    allowed_roots: list[Path],
+    assets_dir: Path,
+) -> SceneGraph:
+    """Return a deep copy of scene whose imagePaths are self-contained and portable relative to scene_target."""
+    saved_scene = scene.model_copy(deep=True)
+    art_root = scene_target.parent.resolve()
+    copied_map: dict[Path, Path] = {}
+    for n in saved_scene.nodes:
+        if n.type != "image" or not n.imagePath:
+            continue
+        rp, err = resolve_safe_resource_path(n.imagePath, base_dir=base_dir, allowed_roots=allowed_roots)
+        if err is not None or rp is None or not rp.exists():
+            continue
+        # If image is already inside the artifacts directory, store a clean relative path
+        try:
+            rel = rp.relative_to(art_root)
+            n.imagePath = rel.as_posix()
+            continue
+        except ValueError:
+            pass
+        # Otherwise copy into assets_dir so re-converting the saved _scene.json never escapes allowed_roots
+        if rp not in copied_map:
+            assets_dir.mkdir(parents=True, exist_ok=True)
+            dst = assets_dir / rp.name
+            idx = 2
+            while dst.exists() and dst.resolve() != rp.resolve():
+                dst = assets_dir / f"{rp.stem}_{idx}{rp.suffix}"
+                idx += 1
+            if dst.resolve() != rp.resolve():
+                shutil.copy2(rp, dst)
+            copied_map[rp] = dst.resolve()
+        n.imagePath = copied_map[rp].relative_to(art_root).as_posix()
+    saved_scene.metadata["sourceFile"] = str(scene_target.resolve())
+    return saved_scene
 
 
 def _apply_targeted_repairs(scene: SceneGraph, report: QualityReport) -> int:
@@ -87,7 +133,7 @@ def _apply_targeted_repairs(scene: SceneGraph, report: QualityReport) -> int:
 def convert_with_verification(
     input_path: str | Path,
     output_pptx: str | Path,
-    slide_mode: Literal["16:9", "match"] = "16:9",
+    slide_mode: Optional[Literal["16:9", "match"]] = None,
     verify: bool = True,
     max_repair_rounds: int = 3,
     consolidate_icons: bool = True,
@@ -136,12 +182,22 @@ def convert_with_verification(
         err_msgs = "; ".join(f"[{e.code}] {e.message}" for e in val.errors)
         raise ValueError(f"Scene Graph validation failed: {err_msgs}")
 
+    # Protect both the primary input file AND all referenced input image assets from sidecar overwrite
+    protected_paths: set[Path] = {inp}
+    for n in scene.nodes:
+        if n.type == "image" and n.imagePath:
+            rp, err = resolve_safe_resource_path(
+                n.imagePath, base_dir=inp.parent, allowed_roots=allowed_roots
+            )
+            if err is None and rp is not None:
+                protected_paths.add(rp)
+
     # Ground-truth reference PNG (offline)
     ref_png: Optional[Path] = None
     ext = inp.suffix.lower()
     if verify and ext == ".svg" and find_browser_executable() is not None:
         try:
-            ref_target = _safe_sidecar_path(art_dir / f"{stem}_reference.png", inp)
+            ref_target = _safe_sidecar_path(art_dir / f"{stem}_reference.png", protected_paths)
             ref_png = render_svg_to_png(
                 inp,
                 ref_target,
@@ -153,26 +209,25 @@ def convert_with_verification(
             ref_png = None
     elif verify and ext in {".html", ".htm"} and find_browser_executable() is not None:
         try:
-            ref_target = _safe_sidecar_path(art_dir / f"{stem}_reference.png", inp)
-            # Render with the exact same viewport dimensions as DOM extraction so vh/flex layouts match,
-            # then crop to (0, 0, canvas.width, canvas.height) so pixel coordinates align with SceneGraph.
+            # Render ONLY at the exact DOM extraction viewport so vh/media-query/flex layouts never reflow.
+            # If the page overflows the viewport, skip mismatched reference diff rather than reflowing.
             canvas_w = max(1, int(round(scene.canvas.width)))
             canvas_h = max(1, int(round(scene.canvas.height)))
-            ref_w = max(int(viewport_width), canvas_w)
-            ref_h = max(int(viewport_height), canvas_h)
-            ref_png = render_html_to_png(
-                inp,
-                ref_target,
-                width=ref_w,
-                height=ref_h,
-            )
-            if ref_png is not None and (ref_w > canvas_w or ref_h > canvas_h):
-                from PIL import Image
+            if canvas_w <= int(viewport_width) and canvas_h <= int(viewport_height):
+                ref_target = _safe_sidecar_path(art_dir / f"{stem}_reference.png", protected_paths)
+                ref_png = render_html_to_png(
+                    inp,
+                    ref_target,
+                    width=int(viewport_width),
+                    height=int(viewport_height),
+                )
+                if ref_png is not None and (int(viewport_width) > canvas_w or int(viewport_height) > canvas_h):
+                    from PIL import Image
 
-                with Image.open(ref_png) as im_ref:
-                    crop_w = min(im_ref.width, canvas_w)
-                    crop_h = min(im_ref.height, canvas_h)
-                    im_ref.crop((0, 0, crop_w, crop_h)).save(ref_png)
+                    with Image.open(ref_png) as im_ref:
+                        crop_w = min(im_ref.width, canvas_w)
+                        crop_h = min(im_ref.height, canvas_h)
+                        im_ref.crop((0, 0, crop_w, crop_h)).save(ref_png)
         except Exception:
             ref_png = None
     elif verify and ext in {".png", ".jpg", ".jpeg", ".webp", ".bmp"}:
@@ -200,7 +255,7 @@ def convert_with_verification(
         vdiff: Optional[VisualDiffReport] = None
         backend = "static_only"
 
-        render_target = _safe_sidecar_path(art_dir / f"{stem}_rendered.png", inp)
+        render_target = _safe_sidecar_path(art_dir / f"{stem}_rendered.png", protected_paths)
 
         if use_ppt_com:
             ren_w = 1920
@@ -232,7 +287,7 @@ def convert_with_verification(
                 backend = f"libreoffice_failed ({exc})"
 
         if ref_png is not None and round_rendered is not None and round_rendered.exists():
-            diff_target = _safe_sidecar_path(art_dir / f"{stem}_visual_diff.png", inp)
+            diff_target = _safe_sidecar_path(art_dir / f"{stem}_visual_diff.png", protected_paths)
             vdiff = compare_rendered_images(
                 ref_png=ref_png,
                 rendered_png=round_rendered,
@@ -263,9 +318,16 @@ def convert_with_verification(
             break
 
     assert best_report is not None
-    scene_target = _safe_sidecar_path(art_dir / f"{stem}_scene.json", inp)
-    report_target = _safe_sidecar_path(art_dir / f"{stem}_quality_report.json", inp)
-    scene_path = scene.save(scene_target)
+    scene_target = _safe_sidecar_path(art_dir / f"{stem}_scene.json", protected_paths)
+    report_target = _safe_sidecar_path(art_dir / f"{stem}_quality_report.json", protected_paths)
+    portable_scene = _prepare_portable_scene_for_save(
+        scene,
+        scene_target=scene_target,
+        base_dir=inp.parent,
+        allowed_roots=allowed_roots,
+        assets_dir=assets_dir,
+    )
+    scene_path = portable_scene.save(scene_target)
     report_path = best_report.save(report_target)
 
     return PipelineResult(

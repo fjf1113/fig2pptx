@@ -139,19 +139,19 @@ _EDGE_SPLIT_RE = re.compile(
 
 
 def _split_outside_quotes(text: str, sep: str) -> list[str]:
-    """Split text by single-char separator only outside quoted strings and shape brackets."""
+    """Split text by single-char separator only outside double-quoted strings and shape brackets."""
     parts: list[str] = []
     buf: list[str] = []
-    in_quote: Optional[str] = None
+    in_quote = False
     depth = 0
     for ch in text:
         if in_quote:
             buf.append(ch)
-            if ch == in_quote:
-                in_quote = None
+            if ch == '"':
+                in_quote = False
             continue
-        if ch in ('"', "'"):
-            in_quote = ch
+        if ch == '"':
+            in_quote = True
             buf.append(ch)
         elif ch in "([{":
             depth += 1
@@ -173,20 +173,21 @@ def _split_outside_quotes(text: str, sep: str) -> list[str]:
 
 
 def _split_edges_outside_quotes(line: str) -> list[str]:
-    """Split a flowchart statement by edge operators only outside quotes and shape brackets."""
-    # Mask quoted/bracketed regions with inert non-whitespace chars of equal length
-    # so _EDGE_SPLIT_RE's leading/trailing \s* never swallows label characters.
+    """Split a flowchart statement by edge operators only outside double quotes and shape brackets."""
+    # Mask double-quoted/bracketed regions with inert non-whitespace chars of equal length
+    # so _EDGE_SPLIT_RE's leading/trailing \s* never swallows label characters,
+    # and English apostrophes (e.g. A[User's request]) never break quoting.
     masked = list(line)
-    in_quote: Optional[str] = None
+    in_quote = False
     depth = 0
     for i, ch in enumerate(line):
         if in_quote:
             masked[i] = "X"
-            if ch == in_quote:
-                in_quote = None
+            if ch == '"':
+                in_quote = False
             continue
-        if ch in ('"', "'"):
-            in_quote = ch
+        if ch == '"':
+            in_quote = True
             masked[i] = "X"
         elif ch in "([{":
             depth += 1

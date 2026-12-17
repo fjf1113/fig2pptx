@@ -201,8 +201,13 @@ def validate_scene(
                 )
             )
 
-    # Anti-full-slide-raster check: reject flat full-canvas image with zero editable text
-    text_node_count = sum(1 for n in scene.nodes if n.text and n.text.plain_text.strip())
+    # Anti-full-slide-raster check: reject flat full-canvas image with zero actually-exported editable text.
+    # Note: image/vector nodes do not emit textboxes in exporters/pptx.py, so exclude them from text count.
+    text_node_count = sum(
+        1
+        for n in scene.nodes
+        if n.type not in ("image", "vector") and n.text and n.text.plain_text.strip()
+    )
     for node in scene.nodes:
         if node.type == "image" and node.bbox[2] * node.bbox[3] > 0.9 * cw * ch and text_node_count == 0:
             issues.append(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import secrets
 import shutil
 import subprocess
 import tempfile
@@ -21,21 +22,30 @@ _CANDIDATE_BROWSERS = [
     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
 ]
 
-# Strict offline CSP preventing external network fetches, remote images, remote fonts, and remote scripts
-OFFLINE_CSP_META = (
-    '<meta http-equiv="Content-Security-Policy" '
-    "content=\"default-src 'self' 'unsafe-inline' data: blob:; "
-    "img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
-    "font-src 'self' data: blob:; script-src 'unsafe-inline'; "
-    "connect-src 'none'; frame-src 'none';\"/>"
-)
+def _build_offline_csp_meta(script_nonce: Optional[str] = None) -> str:
+    """Build strict offline CSP meta blocking external fetches, forms, objects, and untrusted inline JS."""
+    script_policy = f"'nonce-{script_nonce}'" if script_nonce else "'none'"
+    return (
+        '<meta http-equiv="Content-Security-Policy" '
+        f"content=\"default-src 'none'; "
+        "img-src 'self' data: blob:; "
+        "style-src 'self' 'unsafe-inline'; "
+        "font-src 'self' data: blob:; "
+        f"script-src {script_policy}; "
+        "connect-src 'none'; frame-src 'none'; object-src 'none'; "
+        "form-action 'none'; base-uri 'self';\"/>"
+    )
 
-# Chromium network-stack offline flag blocking all non-loopback DNS resolution
+
+# Default screenshot-mode offline CSP (blocks ALL scripts including inline scripts)
+OFFLINE_CSP_META = _build_offline_csp_meta(script_nonce=None)
+
+# Chromium network-stack offline flags blocking ALL DNS resolution (including localhost)
 OFFLINE_BROWSER_FLAGS = [
     "--headless=new",
     "--disable-gpu",
     "--disable-background-networking",
-    "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost",
+    "--host-resolver-rules=MAP * ~NOTFOUND",
     "--hide-scrollbars",
     "--force-device-scale-factor=1",
     "--no-first-run",
@@ -55,32 +65,73 @@ def find_browser_executable() -> Optional[Path]:
     return None
 
 
-def inject_offline_html_guards(raw_html: str, base_dir: Path, extra_body_script: str = "") -> str:
-    """Wrap raw HTML with <base href>, strict offline CSP, and strip external <script src=http...>."""
-    # Remove external network <script src="http(s)://..."> tags so offline runs never attempt remote JS
+def inject_offline_html_guards(
+    raw_html: str,
+    base_dir: Path,
+    extra_body_script: str = "",
+    extra_script_js: str = "",
+) -> str:
+    """Wrap raw HTML with <base href>, strict nonce-isolated offline CSP, and strip redirects/external scripts."""
+    # Strip <meta http-equiv="refresh"> redirects and external network <script src="..."> tags
     cleaned = re.sub(
-        r'<script[^>]+src\s*=\s*["\']\s*(?:https?:)?//[^"\']+["\'][^>]*>\s*</script>',
+        r'<meta[^>]+http-equiv\s*=\s*["\']?\s*refresh\b[^>]*>',
         "",
         raw_html,
         flags=re.I | re.S,
     )
-    base_uri = base_dir.resolve().as_uri().rstrip("/") + "/"
-    head_inject = f'<base href="{base_uri}"/>{OFFLINE_CSP_META}'
+    cleaned = re.sub(
+        r'<script[^>]+src\s*=\s*["\']\s*(?:https?:)?//[^"\']+["\'][^>]*>\s*</script>',
+        "",
+        cleaned,
+        flags=re.I | re.S,
+    )
 
-    if re.search(r"<head[^>]*>", cleaned, flags=re.I):
+    nonce: Optional[str] = None
+    body_injection = ""
+    if extra_script_js:
+        nonce = secrets.token_urlsafe(16)
+        body_injection = f'<script nonce="{nonce}">{extra_script_js}</script>'
+    elif extra_body_script:
+        nonce = secrets.token_urlsafe(16)
+        body_injection = re.sub(
+            r"<script\b", f'<script nonce="{nonce}"', extra_body_script, count=1, flags=re.I
+        )
+
+    csp_meta = _build_offline_csp_meta(script_nonce=nonce)
+    base_uri = base_dir.resolve().as_uri().rstrip("/") + "/"
+    head_inject = f'<base href="{base_uri}"/>{csp_meta}'
+
+    # Match <head> or <head ...> strictly (never <header>!)
+    if re.search(r"<head(?:\s[^>]*)?>", cleaned, flags=re.I):
         out = re.sub(
-            r"(<head[^>]*>)", lambda m: m.group(1) + head_inject, cleaned, count=1, flags=re.I
+            r"(<head(?:\s[^>]*)?>)",
+            lambda m: m.group(1) + head_inject,
+            cleaned,
+            count=1,
+            flags=re.I,
+        )
+    elif re.search(r"<html(?:\s[^>]*)?>", cleaned, flags=re.I):
+        out = re.sub(
+            r"(<html(?:\s[^>]*)?>)",
+            lambda m: m.group(1) + f"<head>{head_inject}</head>",
+            cleaned,
+            count=1,
+            flags=re.I,
         )
     else:
-        out = head_inject + cleaned
+        out = f"<head>{head_inject}</head>" + cleaned
 
-    if extra_body_script:
+    if body_injection:
         if re.search(r"</body\s*>", out, flags=re.I):
             out = re.sub(
-                r"(</body\s*>)", lambda m: extra_body_script + m.group(1), out, count=1, flags=re.I
+                r"(</body\s*>)",
+                lambda m: body_injection + m.group(1),
+                out,
+                count=1,
+                flags=re.I,
             )
         else:
-            out = out + extra_body_script
+            out = out + body_injection
     return out
 
 

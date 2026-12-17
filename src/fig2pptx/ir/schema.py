@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
 
 _HEX_COLOR_RE = re.compile(r"^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$")
 
@@ -220,6 +220,7 @@ class SceneGraph(BaseModel):
     nodes: list[SceneNode] = Field(default_factory=list)
     edges: list[SceneEdge] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
+    _trusted_resource_roots: list[Path] = PrivateAttr(default_factory=list)
 
     def to_json(self, indent: int = 2) -> str:
         return self.model_dump_json(indent=indent, exclude_none=True)
@@ -232,8 +233,13 @@ class SceneGraph(BaseModel):
 
     @classmethod
     def load(cls, path: str | Path) -> "SceneGraph":
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-        return cls.model_validate(data)
+        p = Path(path).resolve()
+        data = json.loads(p.read_text(encoding="utf-8"))
+        scene = cls.model_validate(data)
+        # Bind trusted resource root & sourceFile to the actual loaded file, never untrusted JSON fields
+        scene._trusted_resource_roots = [p.parent]
+        scene.metadata["sourceFile"] = str(p)
+        return scene
 
     @classmethod
     def export_json_schema(cls) -> dict[str, Any]:

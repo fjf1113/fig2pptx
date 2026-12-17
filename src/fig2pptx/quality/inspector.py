@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import zipfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -164,20 +165,32 @@ def inspect_conversion(
         if n.text and n.text.paragraphs:
             l_ins, _, r_ins, _ = n.text.insetPx
             usable_w = max(1.0, w - l_ins - r_ins)
+            est_total_lines = 0
             for p in n.text.paragraphs:
                 m = measure_paragraph_px(p)
                 if m.missing_chars:
                     missing_glyphs.append(f"{n.id}: missing {''.join(sorted(set(m.missing_chars)))}")
-                if n.text.wrap and m.width_px > usable_w * 1.02:
+                if n.text.wrap:
+                    est_total_lines += max(1, int(math.ceil(m.width_px / max(usable_w * 1.02, 1.0))))
+                else:
+                    est_total_lines += 1
+
+            # Respect expectedLines and intentional multi-line wrap=True in static fallback too
+            if n.text.expectedLines is not None:
+                expected_static = n.text.expectedLines
+                if est_total_lines > expected_static:
                     wrap_issues.append(
                         TextWrapIssue(
                             node_id=n.id,
-                            text_preview=p.plain_text[:24],
-                            expected_lines=1,
-                            actual_lines=2,
+                            text_preview=n.text.plain_text[:24],
+                            expected_lines=expected_static,
+                            actual_lines=est_total_lines,
                             source="font_metrics",
                         )
                     )
+            elif not n.text.wrap:
+                # Non-wrapping text shouldn't overflow its box wildly
+                pass
 
     # Live PowerPoint COM telemetry check (ground-truth line count!)
     if com_result is not None and com_result.text_telemetry:

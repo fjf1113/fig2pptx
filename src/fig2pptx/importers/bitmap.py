@@ -762,10 +762,10 @@ def import_bitmap(
     path: str | Path,
     slide_mode: Literal["16:9", "match"] = "16:9",
     bitmap_mode: Literal["hybrid", "overlay"] = "hybrid",
-    attach_text_to_shapes: bool = True,
     assets_dir: Optional[str | Path] = None,
     min_ocr_conf: float = 0.55,
     font_resolver: Optional[FontResolver] = None,
+    attach_text_to_shapes: bool = True,
 ) -> SceneGraph:
     """Import a PNG/JPG/WebP diagram into a layered hybrid SceneGraph IR."""
     img_path = Path(path).resolve()
@@ -948,7 +948,7 @@ def import_bitmap(
         z_cursor += 1
 
     low_conf_count = sum(1 for d in detections if d.confidence < 0.78)
-    return SceneGraph(
+    scene = SceneGraph(
         schemaVersion="0.1",
         title=img_path.stem,
         canvas=CanvasSpec(
@@ -970,3 +970,5 @@ def import_bitmap(
             "lowConfidenceOcr": low_conf_count,
         },
     )
+    scene._trusted_resource_roots = [img_path.parent.resolve(), work_assets.resolve()]
+    return scene

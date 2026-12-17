@@ -133,8 +133,8 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument(
         "--slide-mode",
         choices=["16:9", "match"],
-        default="16:9",
-        help="Slide aspect ratio: standard 16:9 widescreen (contain) or match canvas aspect ratio",
+        default=None,
+        help="Slide aspect ratio: standard 16:9 widescreen (contain) or match canvas aspect ratio (default: preserve Scene JSON setting, or 16:9 for other formats)",
     )
     c.add_argument(
         "--bitmap-mode",
