@@ -3,15 +3,39 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+_HEX_COLOR_RE = re.compile(r"^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$")
+
+
+def normalize_hex_color(value: str, fallback: Optional[str] = None) -> str:
+    """Normalize #RGB / #RRGGBB / #RRGGBBAA into strict 6-digit #RRGGBB for DrawingML."""
+    s = (value or "").strip()
+    m = _HEX_COLOR_RE.match(s)
+    if not m:
+        if fallback is not None:
+            return fallback
+        raise ValueError(f"Invalid hex color '{value}'; expected #RGB or #RRGGBB")
+    h = m.group(1).upper()
+    if len(h) == 3:
+        h = "".join(ch * 2 for ch in h)
+    elif len(h) == 8:
+        h = h[:6]
+    return f"#{h}"
 
 
 class FillStyle(BaseModel):
     color: str = Field(..., description="Hex color such as #FFFFFF")
     opacity: float = Field(1.0, ge=0.0, le=1.0)
+
+    @field_validator("color")
+    @classmethod
+    def _validate_color(cls, v: str) -> str:
+        return normalize_hex_color(v)
 
 
 class StrokeStyle(BaseModel):
@@ -22,6 +46,11 @@ class StrokeStyle(BaseModel):
     lineCap: Literal["flat", "round", "square"] = "flat"
     lineJoin: Literal["miter", "round", "bevel"] = "miter"
 
+    @field_validator("color")
+    @classmethod
+    def _validate_color(cls, v: str) -> str:
+        return normalize_hex_color(v)
+
 
 class ShadowStyle(BaseModel):
     dx: float = 0.0
@@ -29,6 +58,11 @@ class ShadowStyle(BaseModel):
     blur: float = 4.0
     color: str = "#163A63"
     opacity: float = Field(0.15, ge=0.0, le=1.0)
+
+    @field_validator("color")
+    @classmethod
+    def _validate_color(cls, v: str) -> str:
+        return normalize_hex_color(v)
 
 
 class TextRun(BaseModel):
@@ -40,6 +74,11 @@ class TextRun(BaseModel):
     italic: bool = False
     color: str = "#111111"
     opacity: float = Field(1.0, ge=0.0, le=1.0)
+
+    @field_validator("color")
+    @classmethod
+    def _validate_color(cls, v: str) -> str:
+        return normalize_hex_color(v)
 
 
 class TextParagraph(BaseModel):
@@ -58,6 +97,11 @@ class TextBlock(BaseModel):
     paragraphs: list[TextParagraph] = Field(default_factory=list)
     verticalAlign: Literal["top", "middle", "bottom"] = "middle"
     wrap: bool = False
+    expectedLines: Optional[int] = Field(
+        default=None,
+        ge=1,
+        description="Optional expected visual line count (e.g. from browser DOM Range.getClientRects)",
+    )
     insetPx: tuple[float, float, float, float] = (4.0, 2.0, 4.0, 2.0)
     anchorX: Optional[float] = None
     baselineY: Optional[float] = None
@@ -96,8 +140,13 @@ class CanvasSpec(BaseModel):
     unit: Literal["px"] = "px"
     background: str = "#FFFFFF"
     slideMode: Literal["16:9", "match"] = "16:9"
-    slideWidthIn: Optional[float] = None
-    slideHeightIn: Optional[float] = None
+    slideWidthIn: Optional[float] = Field(default=None, ge=1.0, le=56.0)
+    slideHeightIn: Optional[float] = Field(default=None, ge=1.0, le=56.0)
+
+    @field_validator("background")
+    @classmethod
+    def _validate_bg(cls, v: str) -> str:
+        return normalize_hex_color(v)
 
 
 class SceneNode(BaseModel):

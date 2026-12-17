@@ -104,7 +104,11 @@ def _extract_mxgraph_model(root: ET.Element, page_index: int = 0) -> ET.Element:
     diagrams = [el for el in root.iter() if el.tag.split("}")[-1] == "diagram"]
     if not diagrams:
         raise ValueError("No <mxGraphModel> or <diagram> element found in Draw.io file.")
-    diag = diagrams[min(max(0, page_index), len(diagrams) - 1)]
+    if page_index < 0 or page_index >= len(diagrams):
+        raise ValueError(
+            f"Draw.io page_index {page_index} out of range (file contains {len(diagrams)} page(s), valid: 0..{len(diagrams) - 1})."
+        )
+    diag = diagrams[page_index]
     for child in diag:
         if child.tag.split("}")[-1] == "mxGraphModel":
             return child
@@ -131,10 +135,13 @@ class _RawCell:
     source: Optional[str]
     target: Optional[str]
     connectable: bool
+    visible: bool = True
     x: float = 0.0
     y: float = 0.0
     w: float = 0.0
     h: float = 0.0
+    offset_x: float = 0.0
+    offset_y: float = 0.0
     relative: bool = False
     waypoints: list[tuple[float, float]] = field(default_factory=list)
     source_pt: Optional[tuple[float, float]] = None
@@ -165,6 +172,7 @@ def _parse_cells(model: ET.Element) -> dict[str, _RawCell]:
 
         geom = next((g for g in mx if g.tag.split("}")[-1] == "mxGeometry"), None)
         x = y = w = h = 0.0
+        off_x = off_y = 0.0
         rel = False
         waypoints: list[tuple[float, float]] = []
         src_pt: Optional[tuple[float, float]] = None
@@ -187,6 +195,8 @@ def _parse_cells(model: ET.Element) -> dict[str, _RawCell]:
                         src_pt = (px, py)
                     elif role == "targetPoint":
                         tgt_pt = (px, py)
+                    elif role == "offset":
+                        off_x, off_y = px, py
                 elif gtag == "Array" and gch.attrib.get("as") == "points":
                     for pt in gch:
                         if pt.tag.split("}")[-1] == "mxPoint":
@@ -207,10 +217,13 @@ def _parse_cells(model: ET.Element) -> dict[str, _RawCell]:
             source=mx.attrib.get("source"),
             target=mx.attrib.get("target"),
             connectable=mx.attrib.get("connectable", "1") != "0",
+            visible=mx.attrib.get("visible", "1") != "0",
             x=x,
             y=y,
             w=w,
             h=h,
+            offset_x=off_x,
+            offset_y=off_y,
             relative=rel,
             waypoints=waypoints,
             source_pt=src_pt,
@@ -317,26 +330,58 @@ def import_drawio(
     cells = _parse_cells(model)
     resolver = font_resolver or default_font_resolver()
 
+    def is_visible(cid: Optional[str], visited: Optional[set[str]] = None) -> bool:
+        if not cid or cid == "0" or cid not in cells:
+            return True
+        vis = visited or set()
+        if cid in vis:
+            return True
+        vis.add(cid)
+        c = cells[cid]
+        if not c.visible:
+            return False
+        return is_visible(c.parent, vis)
+
+    def abs_bbox(cid: str, visited: Optional[set[str]] = None) -> tuple[float, float, float, float]:
+        """Resolve absolute (x, y, w, h) including relative='1' child vertices + offset."""
+        c = cells[cid]
+        vis = visited or set()
+        if cid in vis:
+            return (c.x, c.y, c.w, c.h)
+        vis.add(cid)
+        if not c.parent or c.parent in ("0", "1") or c.parent not in cells:
+            return (c.x + c.offset_x, c.y + c.offset_y, c.w, c.h)
+        parent_cell = cells[c.parent]
+        if parent_cell.edge:
+            px, py = abs_offset(parent_cell.parent, vis)
+            return (px + c.x + c.offset_x, py + c.y + c.offset_y, c.w, c.h)
+        px, py, pw, ph = abs_bbox(c.parent, vis)
+        if c.relative:
+            return (px + c.x * pw + c.offset_x, py + c.y * ph + c.offset_y, c.w, c.h)
+        return (px + c.x + c.offset_x, py + c.y + c.offset_y, c.w, c.h)
+
     def abs_offset(cid: Optional[str], visited: Optional[set[str]] = None) -> tuple[float, float]:
         if not cid or cid in ("0", "1") or cid not in cells:
             return (0.0, 0.0)
         vis = visited or set()
         if cid in vis:
             return (0.0, 0.0)
-        vis.add(cid)
         c = cells[cid]
-        if c.edge or c.relative:
+        if c.edge:
+            vis.add(cid)
             return abs_offset(c.parent, vis)
-        px, py = abs_offset(c.parent, vis)
-        return (px + c.x, py + c.y)
+        bx, by, _, _ = abs_bbox(cid, vis)
+        return (bx, by)
 
-    # Separate edge-attached child labels vs normal vertices vs edges
+    # Separate edge-attached child labels vs normal vertices vs edges (skip hidden layers/cells!)
     edge_child_labels: dict[str, list[_RawCell]] = {}
     vertices: list[_RawCell] = []
     raw_edges: list[_RawCell] = []
 
     for c in cells.values():
         if c.id in ("0", "1"):
+            continue
+        if not is_visible(c.id):
             continue
         if c.edge:
             raw_edges.append(c)
@@ -352,9 +397,8 @@ def import_drawio(
 
     z_cursor = 10
     for v in vertices:
-        ox, oy = abs_offset(v.parent)
-        ax, ay = ox + v.x, oy + v.y
-        aw, ah = max(v.w, 1.0), max(v.h, 1.0)
+        ax, ay, raw_w, raw_h = abs_bbox(v.id)
+        aw, ah = max(raw_w, 1.0), max(raw_h, 1.0)
         flags, kv = _parse_style(v.style_str)
         shape_kw = kv.get("shape", "").lower()
 
@@ -561,15 +605,39 @@ def import_drawio(
         )
         z_cursor += 1
 
-        # Emit edge text labels (either inline on edge.label or child label cells)
-        label_texts: list[tuple[str, str]] = []
+        # Emit edge text labels (preserving relative position & offset along polyline)
+        label_specs: list[tuple[str, str, float, float, float, float]] = []
         if e.label.strip():
-            label_texts.append((e.label, e.style_str))
+            label_specs.append((e.label, e.style_str, 0.0, 0.0, e.offset_x, e.offset_y))
         for ch_lbl in edge_child_labels.get(e.id, []):
             if ch_lbl.label.strip():
-                label_texts.append((ch_lbl.label, ch_lbl.style_str))
+                rel_t = ch_lbl.x if ch_lbl.relative else 0.0
+                rel_y = ch_lbl.y if ch_lbl.relative else 0.0
+                label_specs.append((ch_lbl.label, ch_lbl.style_str, rel_t, rel_y, ch_lbl.offset_x, ch_lbl.offset_y))
 
-        for l_idx, (raw_lbl, l_style) in enumerate(label_texts):
+        def point_along_polyline(polyline: list[tuple[float, float]], frac: float) -> tuple[float, float]:
+            if len(polyline) < 2:
+                return polyline[0]
+            frac = max(0.0, min(1.0, frac))
+            seg_lens = [
+                math.hypot(polyline[i + 1][0] - polyline[i][0], polyline[i + 1][1] - polyline[i][1])
+                for i in range(len(polyline) - 1)
+            ]
+            total = sum(seg_lens)
+            if total <= 1e-6:
+                return polyline[0]
+            target_d = frac * total
+            acc = 0.0
+            for i, sl in enumerate(seg_lens):
+                if acc + sl >= target_d or i == len(seg_lens) - 1:
+                    local_t = (target_d - acc) / max(sl, 1e-6)
+                    x_a, y_a = polyline[i]
+                    x_b, y_b = polyline[i + 1]
+                    return (x_a + local_t * (x_b - x_a), y_a + local_t * (y_b - y_a))
+                acc += sl
+            return polyline[-1]
+
+        for l_idx, (raw_lbl, l_style, rel_x, rel_y, loff_x, loff_y) in enumerate(label_specs):
             lines, l_b, l_i = _clean_html_label(raw_lbl)
             if not lines:
                 continue
@@ -579,13 +647,11 @@ def import_drawio(
             bg_lbl = _normalize_hex(lkv.get("labelBackgroundColor", kv.get("labelBackgroundColor")), default="#FFFFFF")
             fp = resolver.resolve(lkv.get("fontFamily", kv.get("fontFamily")))
 
-            # Midpoint along polyline
-            mid_idx = len(pts) // 2
-            if len(pts) >= 2:
-                mx_pt = 0.5 * (pts[mid_idx - 1][0] + pts[mid_idx][0])
-                my_pt = 0.5 * (pts[mid_idx - 1][1] + pts[mid_idx][1])
-            else:
-                mx_pt, my_pt = pts[0]
+            # Draw.io relative x in [-1, 1] maps to [0.0, 1.0] along the polyline
+            frac = max(0.05, min(0.95, 0.5 * (rel_x + 1.0)))
+            base_x, base_y = point_along_polyline(pts, frac)
+            mx_pt = base_x + loff_x
+            my_pt = base_y + rel_y + loff_y
 
             paras = [
                 TextParagraph(

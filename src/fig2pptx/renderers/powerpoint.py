@@ -73,6 +73,7 @@ def render_pptx_via_powerpoint(
     app = None
     prs = None
     created_app = False
+    prev_display_alerts = None
     try:
         try:
             app = win32com.client.GetActiveObject("PowerPoint.Application")
@@ -80,11 +81,12 @@ def render_pptx_via_powerpoint(
             app = win32com.client.DispatchEx("PowerPoint.Application")
             created_app = True
 
-        # Suppress alerts if possible
+        # Save and temporarily suppress alerts; restored in finally when reusing user's instance
         try:
+            prev_display_alerts = app.DisplayAlerts
             app.DisplayAlerts = 1  # ppAlertsNone
         except Exception:
-            pass
+            prev_display_alerts = None
 
         version = str(getattr(app, "Version", ""))
         # Open(FileName, ReadOnly=True, Untitled=False, WithWindow=False)
@@ -148,6 +150,11 @@ def render_pptx_via_powerpoint(
         if created_app and app is not None:
             try:
                 app.Quit()
+            except Exception:
+                pass
+        elif app is not None and prev_display_alerts is not None:
+            try:
+                app.DisplayAlerts = prev_display_alerts
             except Exception:
                 pass
         pythoncom.CoUninitialize()

@@ -51,6 +51,7 @@ class QualityReport:
     raster_fallback_count: int = 0
     total_edges: int = 0
     bound_connectors: int = 0
+    semantic_edges: int = 0
     repair_rounds: int = 0
 
     def to_dict(self) -> dict[str, Any]:
@@ -70,7 +71,8 @@ class QualityReport:
             f"原生基础形状       : {self.native_shape_count}",
             f"原生矢量图标/图形  : {self.native_vector_icon_count}",
             f"局部透明贴图降级   : {self.raster_fallback_count}",
-            f"原生连接线(已绑定) : {self.bound_connectors} / {self.total_edges}",
+            f"真实绑定连接器(cxn): {self.bound_connectors} / {self.total_edges}"
+            + (f" (另有逻辑折线/曲线 {self.semantic_edges})" if self.semantic_edges else ""),
             f"非预期折行/溢出    : {len(self.text_wrap_issues)}",
             f"缺字警告           : {len(self.missing_glyph_warnings)}",
             f"渲染校验后端       : {self.render_backend}",
@@ -179,11 +181,19 @@ def inspect_conversion(
 
     # Live PowerPoint COM telemetry check (ground-truth line count!)
     if com_result is not None and com_result.text_telemetry:
-        # Replace static wrap guesses with real PowerPoint line counts where available
         com_wrap_issues: list[TextWrapIssue] = []
         for t in com_result.text_telemetry:
             node = node_by_id.get(t.name)
-            expected = len(node.text.paragraphs) if (node and node.text) else t.paragraph_count
+            if node and node.text:
+                if node.text.expectedLines is not None:
+                    expected = node.text.expectedLines
+                elif node.text.wrap:
+                    # Intentional multi-line wrapped block without an explicit line budget
+                    continue
+                else:
+                    expected = len(node.text.paragraphs)
+            else:
+                expected = t.paragraph_count
             if t.rendered_line_count > expected:
                 com_wrap_issues.append(
                     TextWrapIssue(
@@ -212,5 +222,6 @@ def inspect_conversion(
         raster_fallback_count=stats.raster_images,
         total_edges=stats.total_edges,
         bound_connectors=stats.bound_connectors,
+        semantic_edges=stats.semantic_edges,
         repair_rounds=repair_rounds,
     )

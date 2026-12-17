@@ -33,6 +33,7 @@ from fig2pptx.ir.schema import (
     TextBlock,
     TextParagraph,
     TextRun,
+    normalize_hex_color,
 )
 from fig2pptx.layout.fonts import FontResolver, default_font_resolver
 from fig2pptx.layout.text_metrics import measure_paragraph_px
@@ -137,6 +138,76 @@ _EDGE_SPLIT_RE = re.compile(
 )
 
 
+def _split_outside_quotes(text: str, sep: str) -> list[str]:
+    """Split text by single-char separator only outside quoted strings and shape brackets."""
+    parts: list[str] = []
+    buf: list[str] = []
+    in_quote: Optional[str] = None
+    depth = 0
+    for ch in text:
+        if in_quote:
+            buf.append(ch)
+            if ch == in_quote:
+                in_quote = None
+            continue
+        if ch in ('"', "'"):
+            in_quote = ch
+            buf.append(ch)
+        elif ch in "([{":
+            depth += 1
+            buf.append(ch)
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+            buf.append(ch)
+        elif ch == sep and depth == 0:
+            part = "".join(buf).strip()
+            if part:
+                parts.append(part)
+            buf = []
+        else:
+            buf.append(ch)
+    tail = "".join(buf).strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def _split_edges_outside_quotes(line: str) -> list[str]:
+    """Split a flowchart statement by edge operators only outside quotes and shape brackets."""
+    # Mask quoted/bracketed regions with inert non-whitespace chars of equal length
+    # so _EDGE_SPLIT_RE's leading/trailing \s* never swallows label characters.
+    masked = list(line)
+    in_quote: Optional[str] = None
+    depth = 0
+    for i, ch in enumerate(line):
+        if in_quote:
+            masked[i] = "X"
+            if ch == in_quote:
+                in_quote = None
+            continue
+        if ch in ('"', "'"):
+            in_quote = ch
+            masked[i] = "X"
+        elif ch in "([{":
+            depth += 1
+            masked[i] = "X"
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+            masked[i] = "X"
+        elif depth > 0:
+            masked[i] = "X"
+    masked_str = "".join(masked)
+
+    tokens: list[str] = []
+    last = 0
+    for m in _EDGE_SPLIT_RE.finditer(masked_str):
+        tokens.append(line[last : m.start()].strip())
+        tokens.append(line[m.start(1) : m.end(1)].strip())
+        last = m.end()
+    tokens.append(line[last:].strip())
+    return tokens
+
+
 def _parse_node_spec(
     token: str,
     nodes: dict[str, _MmdNode],
@@ -144,7 +215,7 @@ def _parse_node_spec(
     counter: list[int],
 ) -> list[str]:
     """Parse 'A[Label]:::cls' or 'A & B' and register/update _MmdNode."""
-    parts = [p.strip() for p in token.split("&") if p.strip()]
+    parts = _split_outside_quotes(token, "&")
     ids: list[str] = []
     for part in parts:
         m = _NODE_TOKEN_RE.match(part)
@@ -305,7 +376,7 @@ def _import_flowchart(
             continue
 
         cur_sg = sg_stack[-1] if sg_stack else None
-        tokens = _EDGE_SPLIT_RE.split(ln)
+        tokens = _split_edges_outside_quotes(ln)
         if len(tokens) == 1:
             _parse_node_spec(tokens[0], nodes, cur_sg, counter)
         else:
@@ -355,9 +426,9 @@ def _import_flowchart(
         elif mn.shape == "cylinder":
             def_fill, def_stroke, def_text = "#F0F8EE", "#2F7A2D", "#205E24"
 
-        fill_c = eff_style.get("fill", def_fill)
-        stroke_c = eff_style.get("stroke", def_stroke)
-        text_c = eff_style.get("color", def_text)
+        fill_c = normalize_hex_color(eff_style.get("fill", def_fill), fallback=def_fill)
+        stroke_c = normalize_hex_color(eff_style.get("stroke", def_stroke), fallback=def_stroke)
+        text_c = normalize_hex_color(eff_style.get("color", def_text), fallback=def_text)
         sw = float(re.sub(r"[^0-9.]", "", eff_style.get("stroke-width", "1.8")) or 1.8)
         dashed_node = "stroke-dasharray" in eff_style
 
@@ -370,7 +441,7 @@ def _import_flowchart(
                         fontLatin="Microsoft YaHei",
                         fontSizePx=17.0,
                         bold=(idx_l == 0),
-                        color=text_c if text_c.startswith("#") else def_text,
+                        color=text_c,
                     )
                 ],
                 align="center",
@@ -405,9 +476,9 @@ def _import_flowchart(
             insetPx=(6.0, 12.0 if mn.shape == "cylinder" else 4.0, 6.0, 4.0),
         )
         node_styles[nid] = (
-            FillStyle(color=fill_c if fill_c.startswith("#") else def_fill),
+            FillStyle(color=fill_c),
             StrokeStyle(
-                color=stroke_c if stroke_c.startswith("#") else def_stroke,
+                color=stroke_c,
                 widthPx=sw,
                 dashArray=[6.0, 4.0] if dashed_node else None,
             ),
@@ -557,8 +628,8 @@ def _import_flowchart(
         canvas_h = max(canvas_h, max_y + 30.0)
 
         p_fill, p_stroke, p_text = sg_palettes[idx_sg % len(sg_palettes)]
-        fill_c = sg.style.get("fill", p_fill)
-        stroke_c = sg.style.get("stroke", p_stroke)
+        fill_c = normalize_hex_color(sg.style.get("fill", p_fill), fallback=p_fill)
+        stroke_c = normalize_hex_color(sg.style.get("stroke", p_stroke), fallback=p_stroke)
 
         scene_nodes.append(
             SceneNode(
@@ -568,8 +639,8 @@ def _import_flowchart(
                 bbox=(min_x, max(12.0, min_y), max_x - min_x, max_y - max(12.0, min_y)),
                 z=z_cursor,
                 cornerRadiusPx=12.0,
-                fill=FillStyle(color=fill_c if fill_c.startswith("#") else p_fill),
-                stroke=StrokeStyle(color=stroke_c if stroke_c.startswith("#") else p_stroke, widthPx=1.5),
+                fill=FillStyle(color=fill_c),
+                stroke=StrokeStyle(color=stroke_c, widthPx=1.5),
                 text=TextBlock(
                     paragraphs=[
                         TextParagraph(
@@ -782,7 +853,10 @@ def _import_sequence_diagram(
     participants: dict[str, str] = {}
     events: list[tuple[str, str, str, str, bool]] = []  # (kind, a, b, text, dashed)
 
-    msg_re = re.compile(r"^([A-Za-z0-9_\-\u4e00-\u9fff]+)\s*(--?>?>|--?\)|--?x)\s*([A-Za-z0-9_\-\u4e00-\u9fff]+)\s*:\s*(.*)$")
+    # Non-greedy participant match so dashed arrows (`-->>`, `-->`, `--x`, `--)`) never lose their first `-`
+    msg_re = re.compile(
+        r"^([A-Za-z0-9_\u4e00-\u9fff][A-Za-z0-9_\-\u4e00-\u9fff]*?)\s*(-->>|->>|-->|->|--\)|-\)|--x|-x)\s*([A-Za-z0-9_\-\u4e00-\u9fff]+)\s*:\s*(.*)$"
+    )
     part_re = re.compile(r"^(?:participant|actor)\s+([A-Za-z0-9_\-\u4e00-\u9fff]+)(?:\s+as\s+(.+))?$", flags=re.I)
     note_re = re.compile(r"^Note\s+(?:over|right of|left of)\s+([^:]+):\s*(.*)$", flags=re.I)
 
@@ -976,21 +1050,32 @@ def import_mermaid(
     code = _extract_mermaid_code(p.read_text(encoding="utf-8", errors="replace"))
     resolver = font_resolver or default_font_resolver()
 
-    non_empty = [ln.strip() for ln in code.splitlines() if ln.strip() and not ln.strip().startswith("%%")]
-    if not non_empty:
+    raw_lines = [ln.strip() for ln in code.splitlines() if ln.strip() and not ln.strip().startswith("%%")]
+    if not raw_lines:
         raise ValueError(f"Empty Mermaid file: {p}")
 
-    header = non_empty[0]
-    fm = re.match(r"^(?:flowchart|graph)\s*(TB|TD|BT|RL|LR)?\b", header, flags=re.I)
+    # Expand semicolon-delimited statements on header & body lines (e.g. `graph LR; A-->B; B-->C`)
+    expanded: list[str] = []
+    for rl in raw_lines:
+        expanded.extend(_split_outside_quotes(rl, ";"))
+    if not expanded:
+        raise ValueError(f"Empty Mermaid file: {p}")
+
+    header = expanded[0]
+    fm = re.match(r"^(?:flowchart|graph)\s*(TB|TD|BT|RL|LR)?\b(.*)$", header, flags=re.I)
     if fm:
         raw_dir = (fm.group(1) or "TD").upper()
         direction: Literal["LR", "RL", "TD", "BT"] = "TD" if raw_dir == "TB" else raw_dir  # type: ignore[assignment]
-        scene = _import_flowchart(non_empty[1:], direction=direction, slide_mode=slide_mode, title=p.stem, resolver=resolver)
+        body_lines = expanded[1:]
+        trailing = (fm.group(2) or "").strip()
+        if trailing:
+            body_lines = [trailing, *body_lines]
+        scene = _import_flowchart(body_lines, direction=direction, slide_mode=slide_mode, title=p.stem, resolver=resolver)
         scene.metadata["sourceFile"] = str(p)
         return scene
 
     if re.match(r"^sequenceDiagram\b", header, flags=re.I):
-        scene = _import_sequence_diagram(non_empty[1:], slide_mode=slide_mode, title=p.stem, resolver=resolver)
+        scene = _import_sequence_diagram(expanded[1:], slide_mode=slide_mode, title=p.stem, resolver=resolver)
         scene.metadata["sourceFile"] = str(p)
         return scene
 

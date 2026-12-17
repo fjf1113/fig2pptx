@@ -9,6 +9,7 @@ delegates embedded `<svg>` icons/connectors (resolving `currentColor`) directly 
 from __future__ import annotations
 
 import base64
+import io
 import json
 import math
 import re
@@ -16,6 +17,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any, Literal, Optional
+
+from PIL import Image
 
 from fig2pptx.importers.svg import import_svg
 from fig2pptx.ir.schema import (
@@ -31,9 +34,14 @@ from fig2pptx.ir.schema import (
     TextParagraph,
     TextRun,
 )
+from fig2pptx.ir.validator import resolve_safe_resource_path
 from fig2pptx.layout.fonts import FontResolver, default_font_resolver
 from fig2pptx.layout.text_metrics import measure_paragraph_px
-from fig2pptx.renderers.browser import find_browser_executable
+from fig2pptx.renderers.browser import (
+    OFFLINE_BROWSER_FLAGS,
+    find_browser_executable,
+    inject_offline_html_guards,
+)
 
 _DUMP_RE = re.compile(
     r'<script[^>]*id=["\']__fig2pptx_dom_dump["\'][^>]*>(.*?)</script>',
@@ -305,23 +313,8 @@ def _extract_dom_via_browser(
         raise RuntimeError("No local Edge/Chrome executable found for HTML DOM layout extraction.")
 
     raw_html = html_path.read_text(encoding="utf-8", errors="replace")
-    base_uri = html_path.parent.resolve().as_uri().rstrip("/") + "/"
-    base_tag = f'<base href="{base_uri}"/>'
     script_tag = f"<script>{_DOM_EXTRACTOR_JS}</script>"
-
-    if re.search(r"<head[^>]*>", raw_html, flags=re.I):
-        injected = re.sub(
-            r"(<head[^>]*>)", lambda m: m.group(1) + base_tag, raw_html, count=1, flags=re.I
-        )
-    else:
-        injected = base_tag + raw_html
-
-    if re.search(r"</body\s*>", injected, flags=re.I):
-        injected = re.sub(
-            r"(</body\s*>)", lambda m: script_tag + m.group(1), injected, count=1, flags=re.I
-        )
-    else:
-        injected = injected + script_tag
+    injected = inject_offline_html_guards(raw_html, base_dir=html_path.parent, extra_body_script=script_tag)
 
     with tempfile.TemporaryDirectory(prefix="fig2pptx_html_") as tmp:
         probe_html = Path(tmp) / "probe.html"
@@ -329,13 +322,7 @@ def _extract_dom_via_browser(
 
         cmd = [
             str(browser),
-            "--headless=new",
-            "--disable-gpu",
-            "--disable-background-networking",
-            "--hide-scrollbars",
-            "--force-device-scale-factor=1",
-            "--no-first-run",
-            "--no-default-browser-check",
+            *OFFLINE_BROWSER_FLAGS,
             "--virtual-time-budget=1500",
             f"--window-size={viewport_width},{viewport_height}",
             "--dump-dom",
@@ -363,6 +350,7 @@ def import_html(
     slide_mode: Literal["16:9", "match"] = "16:9",
     viewport_width: int = 1600,
     viewport_height: int = 1000,
+    consolidate_icons: bool = True,
     assets_dir: Optional[str | Path] = None,
     font_resolver: Optional[FontResolver] = None,
 ) -> SceneGraph:
@@ -389,8 +377,12 @@ def import_html(
         fill_info = b.get("fill")
         stroke_info = b.get("stroke")
 
-        # Thin divider bars -> crisp SceneEdge
+        # Thin divider bars -> crisp SceneEdge (safely handle border-only <hr> with fill_info=None)
         if b.get("tag") == "hr" or (h <= 3.5 and w >= 24.0 and not stroke_info and fill_info):
+            line_src = fill_info or stroke_info
+            if line_src is None:
+                continue
+            line_w = max(1.0, float(stroke_info["width"]) if (not fill_info and stroke_info) else h)
             edges.append(
                 SceneEdge(
                     id=f"html_line_{idx}",
@@ -398,9 +390,10 @@ def import_html(
                     routing="straight",
                     z=int(b["z"]) * 10,
                     stroke=StrokeStyle(
-                        color=fill_info["hex"],
-                        widthPx=max(1.0, h),
-                        opacity=max(0.0, min(1.0, fill_info["opacity"] * b_op)),
+                        color=line_src["hex"],
+                        widthPx=line_w,
+                        opacity=max(0.0, min(1.0, line_src["opacity"] * b_op)),
+                        dashArray=[6.0, 4.0] if (stroke_info and stroke_info.get("dashed")) else None,
                     ),
                     source=SourceMeta(kind="html", sourceId=b.get("id"), sourceTag=b.get("tag")),
                     editPolicy="native",
@@ -462,8 +455,8 @@ def import_html(
             raw_svg_xml = s["svgXml"]
             sw = float(s["w"])
             sh = float(s["h"])
-            # Consolidate small text-free inline <svg> icons into a single vector shape
-            if max(sw, sh) <= 120.0 and "<text" not in raw_svg_xml.lower():
+            # Consolidate small text-free inline <svg> icons when consolidate_icons is enabled
+            if consolidate_icons and max(sw, sh) <= 120.0 and "<text" not in raw_svg_xml.lower():
                 raw_svg_xml = re.sub(
                     r"(<svg[^>]*>)(.*)(</svg\s*>)",
                     lambda m: f'{m.group(1)}<g id="icon-html-{s_idx}">{m.group(2)}</g>{m.group(3)}',
@@ -474,14 +467,12 @@ def import_html(
             svg_file = Path(svg_tmp) / f"inline_{s_idx}.svg"
             svg_file.write_text(raw_svg_xml, encoding="utf-8")
             try:
-                sub_scene = import_svg(svg_file, consolidate_icons=True, attach_text_to_shapes=False)
+                sub_scene = import_svg(svg_file, consolidate_icons=consolidate_icons, attach_text_to_shapes=False)
             except Exception:
                 continue
 
             sx = float(s["x"])
             sy = float(s["y"])
-            sw = float(s["w"])
-            sh = float(s["h"])
             scale_x = sw / max(sub_scene.canvas.width, 1e-6)
             scale_y = sh / max(sub_scene.canvas.height, 1e-6)
             avg_sc = 0.5 * (scale_x + scale_y)
@@ -498,8 +489,19 @@ def import_html(
                 sub_copy.sourceBBox = mapped_box
                 sub_copy.z = base_z + sub_n.z
                 sub_copy.source.kind = "html"
+                if sub_copy.cornerRadiusPx is not None:
+                    sub_copy.cornerRadiusPx *= avg_sc
                 if sub_copy.stroke:
                     sub_copy.stroke.widthPx *= avg_sc
+                if sub_copy.text:
+                    sub_copy.text.insetPx = tuple(v * avg_sc for v in sub_copy.text.insetPx)  # type: ignore[assignment]
+                    for p_sub in sub_copy.text.paragraphs:
+                        if p_sub.lineHeightPx is not None:
+                            p_sub.lineHeightPx *= avg_sc
+                        p_sub.spaceBeforePx *= avg_sc
+                        p_sub.spaceAfterPx *= avg_sc
+                        for r_sub in p_sub.runs:
+                            r_sub.fontSizePx = max(6.0, r_sub.fontSizePx * avg_sc)
                 if sub_copy.vectorPaths:
                     for vp in sub_copy.vectorPaths:
                         for cmd in vp.commands:
@@ -540,28 +542,37 @@ def import_html(
                 e_copy.source.kind = "html"
                 edges.append(e_copy)
 
-    # 3. <img> assets (local file or data: URI)
+    # 3. <img> assets (local files strictly bounded to HTML directory, or data: URIs normalized to PNG)
+    allowed_img_roots = [html_p.parent.resolve(), work_assets.resolve()]
     for i_idx, im in enumerate(dom.get("images", [])):
-        src = str(im.get("src", ""))
+        src = str(im.get("src", "")).strip()
         img_file: Optional[Path] = None
         if src.startswith("data:image/"):
-            m_b64 = re.match(r"data:image/([a-zA-Z0-9+]+);base64,(.+)", src, flags=re.S)
+            m_b64 = re.match(r"data:image/([a-zA-Z0-9+\-.]+);base64,(.+)", src, flags=re.S)
             if m_b64:
-                ext = "png" if "png" in m_b64.group(1).lower() else "jpg"
+                raw_bytes = base64.b64decode(m_b64.group(2))
                 work_assets.mkdir(parents=True, exist_ok=True)
-                out_f = work_assets / f"html_img_{i_idx}.{ext}"
-                out_f.write_bytes(base64.b64decode(m_b64.group(2)))
-                img_file = out_f
-        elif src.startswith("file:///"):
-            import urllib.request
+                out_f = work_assets / f"html_img_{i_idx}.png"
+                try:
+                    with Image.open(io.BytesIO(raw_bytes)) as pil_im:
+                        pil_im.convert("RGBA").save(out_f, format="PNG")
+                    img_file = out_f
+                except Exception:
+                    continue
+        elif src.startswith(("http://", "https://")):
+            # Offline default: never fetch remote images
+            continue
+        elif src:
+            candidate_raw = src
+            if src.startswith("file:///"):
+                import urllib.request
 
-            local_p = Path(urllib.request.url2pathname(src[7:]))
-            if local_p.exists():
-                img_file = local_p
-        else:
-            cand = (html_p.parent / src).resolve()
-            if cand.exists():
-                img_file = cand
+                candidate_raw = urllib.request.url2pathname(src[7:])
+            resolved, err = resolve_safe_resource_path(
+                candidate_raw, base_dir=html_p.parent, allowed_roots=allowed_img_roots
+            )
+            if err is None and resolved is not None and resolved.exists():
+                img_file = resolved
 
         if img_file and img_file.exists():
             nodes.append(
@@ -636,6 +647,7 @@ def import_html(
                     paragraphs=[para],
                     verticalAlign="top" if wrap else "middle",
                     wrap=wrap,
+                    expectedLines=max(1, line_count),
                     insetPx=(2.0, 1.0, 2.0, 1.0),
                 ),
                 source=SourceMeta(kind="html", sourceTag=t.get("parentTag", "text")),

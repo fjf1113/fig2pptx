@@ -199,6 +199,7 @@ class _RawText:
     paragraphs: list[TextParagraph]
     bbox: tuple[float, float, float, float]
     source_id: Optional[str]
+    rotation_deg: float = 0.0
 
 
 class _SvgParserContext:
@@ -221,17 +222,32 @@ class _SvgParserContext:
         self.edges: list[SceneEdge] = []
         self.raw_texts: list[_RawText] = []
         self._z_counter = 0
-        self._id_counts: dict[str, int] = {}
+        self._used_ids: set[str] = set()
+        self._reserved_source_ids: set[str] = {
+            re.sub(r"[^a-zA-Z0-9_\-]", "_", el.attrib["id"]).strip("_")
+            for el in root.iter()
+            if el.attrib.get("id")
+        }
 
     def next_z(self) -> int:
         self._z_counter += 1
         return self._z_counter
 
-    def unique_id(self, base: str) -> str:
+    def unique_id(self, base: str, is_explicit_source_id: bool = False) -> str:
         clean = re.sub(r"[^a-zA-Z0-9_\-]", "_", base).strip("_") or "obj"
-        count = self._id_counts.get(clean, 0)
-        self._id_counts[clean] = count + 1
-        return clean if count == 0 else f"{clean}_{count}"
+        if is_explicit_source_id and clean not in self._used_ids:
+            self._used_ids.add(clean)
+            return clean
+        if not is_explicit_source_id and clean not in self._used_ids and clean not in self._reserved_source_ids:
+            self._used_ids.add(clean)
+            return clean
+        idx = 1
+        while True:
+            cand = f"{clean}_{idx}"
+            if cand not in self._used_ids and (is_explicit_source_id or cand not in self._reserved_source_ids):
+                self._used_ids.add(cand)
+                return cand
+            idx += 1
 
     def compute_style(self, el: ET.Element, parent_style: dict[str, str]) -> dict[str, str]:
         style = {k: v for k, v in parent_style.items() if k in _INHERITABLE_PROPS}
@@ -252,8 +268,10 @@ class _SvgParserContext:
         if el_id and f"#{el_id}" in self.css_rules:
             style.update(self.css_rules[f"#{el_id}"])
 
-        # 4. Presentation attributes
+        # 4. Presentation attributes (including display & visibility!)
         for attr in (
+            "display",
+            "visibility",
             "fill",
             "fill-opacity",
             "stroke",
@@ -396,46 +414,66 @@ class _SvgParserContext:
     def _emit_icon_group(
         self, g_el: ET.Element, style: dict[str, str], transform: Affine2D, group_id: Optional[str]
     ) -> None:
-        subpaths: list[VectorSubPath] = []
-        all_cmds: list[list[Any]] = []
+        # Group child subpaths by effective (fill, stroke) so monochrome icons (even when styled on
+        # children rather than <g>) consolidate cleanly, and multi-color icons preserve all colors!
+        buckets: dict[tuple[Optional[str], Optional[float], Optional[str], Optional[float]], tuple[Optional[FillStyle], Optional[StrokeStyle], list[VectorSubPath], list[list[Any]]]] = {}
         group_fill = self._build_fill(style, default_fill="none")
         group_stroke = self._build_stroke(style, transform)
 
         for ch in g_el:
             ch_style = self.compute_style(ch, style)
+            if ch_style.get("display") == "none" or ch_style.get("visibility") == "hidden":
+                continue
             cmds = self._element_to_commands(ch, transform)
             if not cmds:
                 continue
             closed = any(c[0] == "Z" for c in cmds)
             ch_fill = self._build_fill(ch_style, default_fill="none")
             ch_stroke = self._build_stroke(ch_style, transform)
-            subpaths.append(VectorSubPath(commands=cmds, closed=closed, fill=ch_fill, stroke=ch_stroke))
-            all_cmds.extend(cmds)
+            eff_fill = ch_fill if ch_fill is not None else group_fill
+            eff_stroke = ch_stroke if ch_stroke is not None else group_stroke
+            if eff_fill is None and eff_stroke is None:
+                continue
 
-        if not subpaths:
+            key = (
+                eff_fill.color if eff_fill else None,
+                round(eff_fill.opacity, 2) if eff_fill else None,
+                eff_stroke.color if eff_stroke else None,
+                round(eff_stroke.widthPx, 2) if eff_stroke else None,
+            )
+            if key not in buckets:
+                buckets[key] = (eff_fill, eff_stroke, [], [])
+            buckets[key][2].append(VectorSubPath(commands=cmds, closed=closed, fill=eff_fill, stroke=eff_stroke))
+            buckets[key][3].extend(cmds)
+
+        if not buckets:
             return
 
-        bx, by, bw, bh = path_bbox(all_cmds)
-        bw = max(bw, 1.0)
-        bh = max(bh, 1.0)
         el_id = g_el.attrib.get("id")
-        node_id = self.unique_id(el_id or "icon")
-
-        self.nodes.append(
-            SceneNode(
-                id=node_id,
-                type="vector",
-                role="icon",
-                bbox=(bx, by, bw, bh),
-                z=self.next_z(),
-                groupId=group_id,
-                fill=group_fill,
-                stroke=group_stroke,
-                vectorPaths=subpaths,
-                source=SourceMeta(kind="svg", sourceId=el_id, sourceTag="g"),
-                editPolicy="native",
+        for b_idx, (b_fill, b_stroke, subpaths, all_cmds) in enumerate(buckets.values()):
+            bx, by, bw, bh = path_bbox(all_cmds)
+            bw = max(bw, 1.0)
+            bh = max(bh, 1.0)
+            base_name = el_id or "icon"
+            node_id = self.unique_id(
+                base_name if b_idx == 0 else f"{base_name}_layer{b_idx}",
+                is_explicit_source_id=bool(el_id and b_idx == 0),
             )
-        )
+            self.nodes.append(
+                SceneNode(
+                    id=node_id,
+                    type="vector",
+                    role="icon",
+                    bbox=(bx, by, bw, bh),
+                    z=self.next_z(),
+                    groupId=group_id,
+                    fill=b_fill,
+                    stroke=b_stroke,
+                    vectorPaths=subpaths,
+                    source=SourceMeta(kind="svg", sourceId=el_id, sourceTag="g"),
+                    editPolicy="native",
+                )
+            )
 
     def _emit_rect(
         self, el: ET.Element, style: dict[str, str], transform: Affine2D, group_id: Optional[str]
@@ -448,15 +486,21 @@ class _SvgParserContext:
             return
         rx = _parse_float(el.attrib.get("rx"), _parse_float(el.attrib.get("ry"), 0.0))
 
-        p1 = transform.apply(x, y)
-        p2 = transform.apply(x + w, y + h)
-        bx, by = min(p1[0], p2[0]), min(p1[1], p2[1])
-        bw, bh = abs(p2[0] - p1[0]), abs(p2[1] - p1[1])
+        # Decompose affine rotation + scale around center so rotate(45) never collapses bbox!
+        sx = math.hypot(transform.a, transform.b)
+        sy = math.hypot(transform.c, transform.d)
+        rot_deg = math.degrees(math.atan2(transform.b, transform.a)) % 360.0
+        tcx, tcy = transform.apply(x + w * 0.5, y + h * 0.5)
+        bw, bh = w * sx, h * sy
+        bx, by = tcx - bw * 0.5, tcy - bh * 0.5
         rx_scaled = rx * transform.avg_scale
 
         el_id = el.attrib.get("id")
         role = "background" if el_id == "background" else "node"
-        node_id = self.unique_id(el_id or (f"{group_id}_rect" if group_id else "rect"))
+        node_id = self.unique_id(
+            el_id or (f"{group_id}_rect" if group_id else "rect"),
+            is_explicit_source_id=bool(el_id),
+        )
 
         self.nodes.append(
             SceneNode(
@@ -467,6 +511,7 @@ class _SvgParserContext:
                 z=self.next_z(),
                 groupId=group_id,
                 cornerRadiusPx=rx_scaled if rx_scaled > 0.5 else None,
+                rotationDeg=round(rot_deg, 2) if abs(rot_deg) > 0.05 else 0.0,
                 fill=self._build_fill(style, default_fill="#000000"),
                 stroke=self._build_stroke(style, transform),
                 shadow=self._build_shadow(style),
@@ -489,13 +534,18 @@ class _SvgParserContext:
         if rx <= 0 or ry <= 0:
             return
 
-        p1 = transform.apply(cx - rx, cy - ry)
-        p2 = transform.apply(cx + rx, cy + ry)
-        bx, by = min(p1[0], p2[0]), min(p1[1], p2[1])
-        bw, bh = abs(p2[0] - p1[0]), abs(p2[1] - p1[1])
+        sx = math.hypot(transform.a, transform.b)
+        sy = math.hypot(transform.c, transform.d)
+        rot_deg = math.degrees(math.atan2(transform.b, transform.a)) % 360.0
+        tcx, tcy = transform.apply(cx, cy)
+        bw, bh = 2.0 * rx * sx, 2.0 * ry * sy
+        bx, by = tcx - bw * 0.5, tcy - bh * 0.5
 
         el_id = el.attrib.get("id")
-        node_id = self.unique_id(el_id or (f"{group_id}_{tag}" if group_id else tag))
+        node_id = self.unique_id(
+            el_id or (f"{group_id}_{tag}" if group_id else tag),
+            is_explicit_source_id=bool(el_id),
+        )
 
         self.nodes.append(
             SceneNode(
@@ -505,6 +555,7 @@ class _SvgParserContext:
                 bbox=(bx, by, bw, bh),
                 z=self.next_z(),
                 groupId=group_id,
+                rotationDeg=round(rot_deg, 2) if abs(rot_deg) > 0.05 else 0.0,
                 fill=self._build_fill(style, default_fill="#000000"),
                 stroke=self._build_stroke(style, transform),
                 shadow=self._build_shadow(style),
@@ -528,78 +579,96 @@ class _SvgParserContext:
         end_arrow = self.markers.get(end_mid, "none") if end_mid else "none"
         closed = any(c[0] == "Z" for c in cmds)
 
-        # Open stroked paths (or anything with arrows) -> SceneEdge
+        # Open stroked paths (or anything with arrows) -> split at every M into separate SceneEdges
         if stroke is not None and (fill is None or start_arrow != "none" or end_arrow != "none") and not closed:
-            has_cubic = any(c[0] == "C" for c in cmds)
-            el_id = el.attrib.get("id")
-            edge_id = self.unique_id(el_id or (f"{group_id}_edge" if group_id else "edge"))
+            subpath_cmds: list[list[list[Any]]] = []
+            cur_sub: list[list[Any]] = []
+            for c in cmds:
+                if c[0] == "M" and cur_sub:
+                    subpath_cmds.append(cur_sub)
+                    cur_sub = [c]
+                else:
+                    cur_sub.append(c)
+            if cur_sub:
+                subpath_cmds.append(cur_sub)
 
-            if has_cubic:
-                cubic_segs: list[tuple[float, float, float, float, float, float, float, float]] = []
-                pts: list[tuple[float, float]] = []
-                cur = (0.0, 0.0)
-                for c in cmds:
-                    if c[0] == "M":
-                        cur = (c[1], c[2])
-                        pts.append(cur)
-                    elif c[0] == "L":
-                        nxt = (c[1], c[2])
-                        cubic_segs.append((cur[0], cur[1], cur[0], cur[1], nxt[0], nxt[1], nxt[0], nxt[1]))
-                        cur = nxt
-                        pts.append(cur)
-                    elif c[0] == "C":
-                        nxt = (c[5], c[6])
-                        cubic_segs.append((cur[0], cur[1], c[1], c[2], c[3], c[4], nxt[0], nxt[1]))
-                        cur = nxt
-                        pts.append(cur)
+            el_id = el.attrib.get("id")
+            for sub_idx, scmds in enumerate(subpath_cmds):
+                has_cubic = any(c[0] == "C" for c in scmds)
+                base_eid = el_id or (f"{group_id}_edge" if group_id else "edge")
+                edge_id = self.unique_id(
+                    base_eid if sub_idx == 0 else f"{base_eid}_sub{sub_idx}",
+                    is_explicit_source_id=bool(el_id and sub_idx == 0),
+                )
+                sub_start_arrow = start_arrow if sub_idx == 0 else "none"
+                sub_end_arrow = end_arrow if sub_idx == len(subpath_cmds) - 1 else "none"
+
+                if has_cubic:
+                    cubic_segs: list[tuple[float, float, float, float, float, float, float, float]] = []
+                    pts: list[tuple[float, float]] = []
+                    cur = (0.0, 0.0)
+                    for c in scmds:
+                        if c[0] == "M":
+                            cur = (c[1], c[2])
+                            pts.append(cur)
+                        elif c[0] == "L":
+                            nxt = (c[1], c[2])
+                            cubic_segs.append((cur[0], cur[1], cur[0], cur[1], nxt[0], nxt[1], nxt[0], nxt[1]))
+                            cur = nxt
+                            pts.append(cur)
+                        elif c[0] == "C":
+                            nxt = (c[5], c[6])
+                            cubic_segs.append((cur[0], cur[1], c[1], c[2], c[3], c[4], nxt[0], nxt[1]))
+                            cur = nxt
+                            pts.append(cur)
+                    if not cubic_segs:
+                        continue
+                    self.edges.append(
+                        SceneEdge(
+                            id=edge_id,
+                            points=pts,
+                            cubicSegments=cubic_segs,
+                            routing="curved",
+                            z=self.next_z(),
+                            stroke=stroke,
+                            startArrow=sub_start_arrow,  # type: ignore[arg-type]
+                            endArrow=sub_end_arrow,  # type: ignore[arg-type]
+                            source=SourceMeta(kind="svg", sourceId=el_id, sourceTag=_local_tag(el.tag)),
+                            editPolicy="native",
+                        )
+                    )
+                    continue
+
+                pts = [(c[1], c[2]) for c in scmds if c[0] in ("M", "L")]
+                dedup: list[tuple[float, float]] = []
+                for p in pts:
+                    if not dedup or math.hypot(p[0] - dedup[-1][0], p[1] - dedup[-1][1]) > 0.2:
+                        dedup.append(p)
+                if len(dedup) < 2:
+                    continue
+
+                if len(dedup) == 2:
+                    routing: Literal["straight", "elbow", "polyline", "curved"] = "straight"
+                else:
+                    is_ortho = all(
+                        abs(dedup[i][0] - dedup[i + 1][0]) < 1.0 or abs(dedup[i][1] - dedup[i + 1][1]) < 1.0
+                        for i in range(len(dedup) - 1)
+                    )
+                    routing = "elbow" if is_ortho else "polyline"
 
                 self.edges.append(
                     SceneEdge(
                         id=edge_id,
-                        points=pts,
-                        cubicSegments=cubic_segs,
-                        routing="curved",
+                        points=dedup,
+                        routing=routing,
                         z=self.next_z(),
                         stroke=stroke,
-                        startArrow=start_arrow,  # type: ignore[arg-type]
-                        endArrow=end_arrow,  # type: ignore[arg-type]
+                        startArrow=sub_start_arrow,  # type: ignore[arg-type]
+                        endArrow=sub_end_arrow,  # type: ignore[arg-type]
                         source=SourceMeta(kind="svg", sourceId=el_id, sourceTag=_local_tag(el.tag)),
                         editPolicy="native",
                     )
                 )
-                return
-
-            pts = [(c[1], c[2]) for c in cmds if c[0] in ("M", "L")]
-            # Deduplicate consecutive identical points
-            dedup: list[tuple[float, float]] = []
-            for p in pts:
-                if not dedup or math.hypot(p[0] - dedup[-1][0], p[1] - dedup[-1][1]) > 0.2:
-                    dedup.append(p)
-            if len(dedup) < 2:
-                return
-
-            if len(dedup) == 2:
-                routing: Literal["straight", "elbow", "polyline", "curved"] = "straight"
-            else:
-                is_ortho = all(
-                    abs(dedup[i][0] - dedup[i + 1][0]) < 1.0 or abs(dedup[i][1] - dedup[i + 1][1]) < 1.0
-                    for i in range(len(dedup) - 1)
-                )
-                routing = "elbow" if is_ortho else "polyline"
-
-            self.edges.append(
-                SceneEdge(
-                    id=edge_id,
-                    points=dedup,
-                    routing=routing,
-                    z=self.next_z(),
-                    stroke=stroke,
-                    startArrow=start_arrow,  # type: ignore[arg-type]
-                    endArrow=end_arrow,  # type: ignore[arg-type]
-                    source=SourceMeta(kind="svg", sourceId=el_id, sourceTag=_local_tag(el.tag)),
-                    editPolicy="native",
-                )
-            )
             return
 
         # Otherwise emit as native custom vector node
@@ -642,9 +711,9 @@ class _SvgParserContext:
             "center" if anchor_raw == "middle" else ("right" if anchor_raw == "end" else "left")
         )
 
-        # Collect lines from direct text + <tspan> children
-        lines: list[tuple[str, float, float, TextRun]] = []
         cur_x, cur_y = base_x, base_y
+        rot_deg = math.degrees(math.atan2(transform.b, transform.a)) % 360.0
+        rot_deg = round(rot_deg, 2) if abs(rot_deg) > 0.05 else 0.0
 
         def make_run(content: str, r_style: dict[str, str]) -> TextRun:
             r_fp = self.font_resolver.resolve(r_style.get("font-family"))
@@ -663,44 +732,71 @@ class _SvgParserContext:
                 opacity=opacity,
             )
 
+        # Collect lines as (lx, ly, runs): inline tspans without dy/y stay in same paragraph, and ts.tail is preserved!
+        line_groups: list[tuple[float, float, list[TextRun]]] = []
         tspans = [ch for ch in el if _local_tag(ch.tag) == "tspan"]
         if not tspans:
             content = "".join(el.itertext()).strip("\r\n")
             if not content.strip():
                 return
-            lines.append((content, cur_x, cur_y, make_run(content, style)))
+            line_groups.append((cur_x, cur_y, [make_run(content, style)]))
         else:
-            if el.text and el.text.strip():
-                lines.append((el.text, cur_x, cur_y, make_run(el.text, style)))
+            if el.text and el.text.strip("\r\n"):
+                line_groups.append((cur_x, cur_y, [make_run(el.text.strip("\r\n"), style)]))
             for ts in tspans:
                 ts_style = self.compute_style(ts, style)
+                prev_y = cur_y
+                has_explicit_break = False
                 if "x" in ts.attrib:
-                    cur_x = _parse_float(ts.attrib["x"], cur_x)
+                    new_x = _parse_float(ts.attrib["x"], cur_x)
+                    if line_groups and abs(new_x - cur_x) < 1e-6 and ("dy" in ts.attrib or "y" in ts.attrib):
+                        has_explicit_break = True
+                    cur_x = new_x
                 if "dx" in ts.attrib:
                     cur_x += _parse_float(ts.attrib["dx"], 0.0)
                 if "y" in ts.attrib:
-                    cur_y = _parse_float(ts.attrib["y"], cur_y)
+                    new_y = _parse_float(ts.attrib["y"], cur_y)
+                    if abs(new_y - prev_y) > 1.0:
+                        has_explicit_break = True
+                    cur_y = new_y
                 if "dy" in ts.attrib:
-                    cur_y += _parse_float(ts.attrib["dy"], 0.0)
+                    dy_val = _parse_float(ts.attrib["dy"], 0.0)
+                    cur_y += dy_val
+                    if abs(dy_val) > 1.0:
+                        has_explicit_break = True
+
                 txt = (ts.text or "").strip("\r\n")
                 if txt:
-                    lines.append((txt, cur_x, cur_y, make_run(txt, ts_style)))
+                    run_obj = make_run(txt, ts_style)
+                    if not line_groups or has_explicit_break:
+                        line_groups.append((cur_x, cur_y, [run_obj]))
+                    else:
+                        line_groups[-1][2].append(run_obj)
 
-        if not lines:
+                # Preserve trailing text after </tspan> in the same line!
+                tail_txt = (ts.tail or "").strip("\r\n")
+                if tail_txt:
+                    tail_run = make_run(tail_txt, style)
+                    if not line_groups:
+                        line_groups.append((cur_x, cur_y, [tail_run]))
+                    else:
+                        line_groups[-1][2].append(tail_run)
+
+        if not line_groups:
             return
 
         # Build paragraphs & measure using fontTools
         paragraphs: list[TextParagraph] = []
-        transformed_pts = [transform.apply(lx, ly) for _, lx, ly, _ in lines]
+        transformed_pts = [transform.apply(lx, ly) for lx, ly, _ in line_groups]
 
         line_metrics = []
-        for idx_l, (_, _, _, run) in enumerate(lines):
+        for idx_l, (_, _, runs) in enumerate(line_groups):
             lh: Optional[float] = None
             if idx_l + 1 < len(transformed_pts):
                 dy = transformed_pts[idx_l + 1][1] - transformed_pts[idx_l][1]
                 if dy > 1.0:
                     lh = dy
-            p = TextParagraph(runs=[run], align=align, lineHeightPx=lh)
+            p = TextParagraph(runs=runs, align=align, lineHeightPx=lh)
             paragraphs.append(p)
             line_metrics.append(measure_paragraph_px(p, resolver=self.font_resolver))
 
@@ -728,7 +824,10 @@ class _SvgParserContext:
             box_x = first_x - 4.0
 
         el_id = el.attrib.get("id")
-        tid = self.unique_id(el_id or (f"{group_id}_text" if group_id else "text"))
+        tid = self.unique_id(
+            el_id or (f"{group_id}_text" if group_id else "text"),
+            is_explicit_source_id=bool(el_id),
+        )
         self.raw_texts.append(
             _RawText(
                 id=tid,
@@ -740,6 +839,7 @@ class _SvgParserContext:
                 paragraphs=paragraphs,
                 bbox=(box_x, top_y, padded_w, height),
                 source_id=el_id,
+                rotation_deg=rot_deg,
             )
         )
 
@@ -797,6 +897,9 @@ class _SvgParserContext:
         unassigned: list[_RawText] = []
 
         for rt in self.raw_texts:
+            if abs(rt.rotation_deg) > 0.05:
+                unassigned.append(rt)
+                continue
             tx = rt.anchor_x
             ty_mid = rt.bbox[1] + rt.bbox[3] * 0.5
 
@@ -918,6 +1021,7 @@ class _SvgParserContext:
                 bbox=rt.bbox,
                 z=rt.z,
                 groupId=rt.group_id,
+                rotationDeg=rt.rotation_deg,
                 text=TextBlock(
                     paragraphs=rt.paragraphs,
                     verticalAlign="middle",

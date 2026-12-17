@@ -62,7 +62,8 @@ def import_diagram(path: str | Path, **kwargs: Any) -> SceneGraph:
     ext = p.suffix.lower()
 
     if ext == ".json":
-        return load_scene_json(p)
+        json_kwargs = {k: v for k, v in kwargs.items() if k in {"slide_mode", "strict"}}
+        return load_scene_json(p, **json_kwargs)
 
     if ext in _DRAWIO_EXTS or (ext == ".xml" and _looks_like_drawio_xml(p)):
         dio_kwargs = {
@@ -88,7 +89,7 @@ def import_diagram(path: str | Path, **kwargs: Any) -> SceneGraph:
         html_kwargs = {
             k: v
             for k, v in kwargs.items()
-            if k in {"slide_mode", "viewport_width", "viewport_height", "assets_dir", "font_resolver"}
+            if k in {"slide_mode", "viewport_width", "viewport_height", "consolidate_icons", "assets_dir", "font_resolver"}
         }
         return import_html(p, **html_kwargs)
 
@@ -96,7 +97,7 @@ def import_diagram(path: str | Path, **kwargs: Any) -> SceneGraph:
         bmp_kwargs = {
             k: v
             for k, v in kwargs.items()
-            if k in {"slide_mode", "bitmap_mode", "assets_dir", "min_ocr_conf", "font_resolver"}
+            if k in {"slide_mode", "bitmap_mode", "attach_text_to_shapes", "assets_dir", "min_ocr_conf", "font_resolver"}
         }
         return import_bitmap(p, **bmp_kwargs)
 

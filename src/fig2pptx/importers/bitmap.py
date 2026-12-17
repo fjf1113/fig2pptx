@@ -762,21 +762,22 @@ def import_bitmap(
     path: str | Path,
     slide_mode: Literal["16:9", "match"] = "16:9",
     bitmap_mode: Literal["hybrid", "overlay"] = "hybrid",
+    attach_text_to_shapes: bool = True,
     assets_dir: Optional[str | Path] = None,
     min_ocr_conf: float = 0.55,
     font_resolver: Optional[FontResolver] = None,
 ) -> SceneGraph:
-    """Import a PNG/JPG diagram into a layered hybrid SceneGraph IR.
-
-    Modes:
-    - `hybrid` (default): Native OCR text + native promoted rounded cards + extracted transparent
-      PNG icons + clean residual background layer (arrows/panels with text & cards erased).
-    - `overlay`: Native OCR text overlaid on a cleanly text-erased background (max fidelity for
-      artistic/photo-heavy graphics).
-    """
+    """Import a PNG/JPG/WebP diagram into a layered hybrid SceneGraph IR."""
     img_path = Path(path).resolve()
     with Image.open(img_path) as im:
-        rgb = np.asarray(im.convert("RGB"), dtype=np.uint8)
+        # Composite transparent RGBA/LA/P bitmaps onto opaque white so black text on alpha never vanishes
+        if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+            rgba = im.convert("RGBA")
+            white_bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+            composited = Image.alpha_composite(white_bg, rgba).convert("RGB")
+        else:
+            composited = im.convert("RGB")
+        rgb = np.asarray(composited, dtype=np.uint8)
 
     h, w, _ = rgb.shape
     canvas_bg = _estimate_canvas_bg(rgb)
@@ -841,7 +842,7 @@ def import_bitmap(
         groups = _group_ocr_lines(dets)
         attached_tb: Optional[TextBlock] = None
 
-        if len(groups) == 1:
+        if attach_text_to_shapes and len(groups) == 1:
             lines = groups[0]
             # Check horizontal alignment center vs box center (use asymmetric insets if icon shifted!)
             text_cx = float(np.mean([d.ink_box[0] + d.ink_box[2] * 0.5 for d in lines]))

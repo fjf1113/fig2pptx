@@ -28,9 +28,10 @@ def main() -> int:
         print(
             "[fig2pptx skill] The `fig2pptx` CLI package is not installed in this environment.\n"
             "Install it with:\n"
-            "  pipx install fig2pptx\n"
-            "or from source:\n"
-            "  pip install -e <path-to-fig2pptx-repo>\n",
+            "  pipx install 'fig2pptx[bitmap]'           # Core + offline PNG/JPG/WebP OCR\n"
+            "  pip install 'fig2pptx[bitmap,windows]'    # Full features + Windows PowerPoint COM\n"
+            "or from a local checkout:\n"
+            "  pip install -e '<path-to-fig2pptx-repo>[bitmap,windows]'\n",
             file=sys.stderr,
         )
         return 127

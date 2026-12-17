@@ -56,7 +56,14 @@ def place_reference_on_slide_canvas(
     dst_h = max(1, int(round(scene.canvas.height * xf.scale_px_to_emu * px_per_emu_y)))
 
     with Image.open(ref_png) as src:
-        resized = src.convert("RGB").resize((dst_w, dst_h), Image.Resampling.LANCZOS)
+        # Composite transparent RGBA/LA/P PNGs onto the scene background before RGB conversion
+        if src.mode in ("RGBA", "LA") or (src.mode == "P" and "transparency" in src.info):
+            rgba = src.convert("RGBA")
+            bg_layer = Image.new("RGBA", rgba.size, (*bg_rgb, 255))
+            composited = Image.alpha_composite(bg_layer, rgba).convert("RGB")
+        else:
+            composited = src.convert("RGB")
+        resized = composited.resize((dst_w, dst_h), Image.Resampling.LANCZOS)
         canvas_im.paste(resized, (dst_x, dst_y))
     return canvas_im
 

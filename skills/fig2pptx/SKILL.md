@@ -46,4 +46,11 @@ python scripts/run.py doctor
 python scripts/run.py formats
 ```
 
+## Standalone Skill Installation Note
+
+When installing this skill standalone via `npx skills add`, install the matching CLI extras for full capabilities:
+- Core (Scene JSON, Draw.io, Mermaid, SVG, HTML): `pip install fig2pptx`
+- Plus offline PNG/JPG/WebP OCR reconstruction: `pip install "fig2pptx[bitmap]"`
+- Plus Windows PowerPoint COM render-back verification: `pip install "fig2pptx[bitmap,windows]"`
+
 For Scene JSON authoring specs and quality gates, see [references/scene-schema.md](references/scene-schema.md) and [references/quality-rules.md](references/quality-rules.md).

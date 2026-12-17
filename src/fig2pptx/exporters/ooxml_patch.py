@@ -11,9 +11,14 @@ from typing import Any, Literal, Optional
 from lxml import etree
 from pptx.oxml.ns import qn
 
-from fig2pptx.ir.schema import FillStyle, ShadowStyle, StrokeStyle
+from fig2pptx.ir.schema import FillStyle, ShadowStyle, StrokeStyle, normalize_hex_color
 
-# Connection site index mapping for standard PowerPoint rect / roundRect / ellipse
+# Connection site index mapping by PowerPoint preset geometry (OOXML presetShapeDefinitions.xml)
+# - rect, roundRect, diamond, cylinder (can), parallelogram: 4 cardinal sites (0=top, 1=left, 2=bottom, 3=right)
+# - ellipse / circle: 8 sites around perimeter (0=top, 2=left, 4=bottom, 6=right)
+_CARDINAL_4_SHAPES = {"rect", "roundRect", "diamond", "cylinder", "parallelogram"}
+_ELLIPSE_8_SHAPES = {"ellipse", "circle"}
+
 PORT_TO_CXN_IDX: dict[str, int] = {
     "top": 0,
     "left": 1,
@@ -21,9 +26,36 @@ PORT_TO_CXN_IDX: dict[str, int] = {
     "right": 3,
 }
 
+_ELLIPSE_PORT_TO_CXN_IDX: dict[str, int] = {
+    "top": 0,
+    "left": 2,
+    "bottom": 4,
+    "right": 6,
+}
+
+
+def get_connection_site_idx(shape_type: str, port: str) -> Optional[int]:
+    """Return the exact OOXML connection site index for a shape type and cardinal port, or None if unsupported."""
+    if shape_type in _CARDINAL_4_SHAPES:
+        return PORT_TO_CXN_IDX.get(port)
+    if shape_type in _ELLIPSE_8_SHAPES:
+        return _ELLIPSE_PORT_TO_CXN_IDX.get(port)
+    return None
+
 
 def _hex_rgb(color: str) -> str:
-    return color.lstrip("#").upper()[:6]
+    return normalize_hex_color(color, fallback="#000000").lstrip("#")
+
+
+def set_shape_rotation(spPr: etree._Element, rotation_deg: float) -> None:
+    """Apply rotation in degrees to <a:xfrm rot='...'> (60,000 units per degree)."""
+    if abs(rotation_deg % 360.0) < 0.05:
+        return
+    xfrm = spPr.find(qn("a:xfrm"))
+    if xfrm is None:
+        return
+    rot_val = int(round((rotation_deg % 360.0) * 60000.0))
+    xfrm.set("rot", str(rot_val))
 
 
 def _alpha_val(opacity: float) -> str:

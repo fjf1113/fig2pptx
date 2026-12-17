@@ -22,22 +22,29 @@ def _cmd_convert(args: argparse.Namespace) -> int:
     if not inp.exists():
         print(f"[fig2pptx] Input file not found: {inp}", file=sys.stderr)
         return 1
+    if args.max_repairs < 0:
+        print(f"[fig2pptx] --max-repairs must be >= 0 (got {args.max_repairs})", file=sys.stderr)
+        return 1
 
     out_pptx = Path(args.output) if args.output else inp.with_suffix(".pptx")
-    result = convert_with_verification(
-        input_path=inp,
-        output_pptx=out_pptx,
-        slide_mode=args.slide_mode,
-        verify=not args.no_verify,
-        max_repair_rounds=args.max_repairs,
-        consolidate_icons=not args.no_consolidate_icons,
-        attach_text_to_shapes=not args.standalone_text,
-        bitmap_mode=args.bitmap_mode,
-        page_index=args.page_index,
-        viewport_width=args.viewport_width,
-        viewport_height=args.viewport_height,
-        artifacts_dir=args.artifacts_dir,
-    )
+    try:
+        result = convert_with_verification(
+            input_path=inp,
+            output_pptx=out_pptx,
+            slide_mode=args.slide_mode,
+            verify=not args.no_verify,
+            max_repair_rounds=args.max_repairs,
+            consolidate_icons=not args.no_consolidate_icons,
+            attach_text_to_shapes=not args.standalone_text,
+            bitmap_mode=args.bitmap_mode,
+            page_index=args.page_index,
+            viewport_width=args.viewport_width,
+            viewport_height=args.viewport_height,
+            artifacts_dir=args.artifacts_dir,
+        )
+    except (ValueError, FileNotFoundError, RuntimeError) as exc:
+        print(f"[fig2pptx] Conversion failed: {exc}", file=sys.stderr)
+        return 2
 
     print(result.report.format_summary())
     print("\n输出文件:")
@@ -145,16 +152,16 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--viewport-height", type=int, default=1000, help="Viewport height in px for HTML inputs")
     c.add_argument("--artifacts-dir", help="Directory for scene.json, quality report, and render PNGs")
     c.add_argument("--no-verify", action="store_true", help="Skip rendering and visual diff verification")
-    c.add_argument("--max-repairs", type=int, default=3, help="Maximum closed-loop auto-repair rounds")
+    c.add_argument("--max-repairs", type=int, default=3, help="Maximum closed-loop auto-repair rounds (>= 0)")
     c.add_argument(
         "--no-consolidate-icons",
         action="store_true",
-        help="Do not consolidate small vector icon groups into single shapes",
+        help="Disable small vector icon consolidation (applies to SVG and HTML inline SVGs)",
     )
     c.add_argument(
         "--standalone-text",
         action="store_true",
-        help="Emit all texts as standalone textboxes instead of attaching centered labels to boxes",
+        help="Emit all texts as standalone textboxes instead of attaching labels to boxes (SVG and Bitmaps)",
     )
     c.set_defaults(func=_cmd_convert)
 

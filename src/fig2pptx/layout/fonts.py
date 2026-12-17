@@ -118,7 +118,8 @@ class FontResolver:
     def _build_index(self) -> None:
         for d in self._font_dirs:
             try:
-                for p in d.iterdir():
+                # Recursively scan subdirectories (essential on Linux: /usr/share/fonts/truetype/...)
+                for p in d.rglob("*"):
                     if p.is_file() and p.suffix.lower() in {".ttf", ".ttc", ".otf"}:
                         self._file_index.setdefault(p.name.lower(), p)
             except OSError:
