@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fig2pptx"
-version = "0.3.0"
+version = "0.3.1"
 description = "Convert AI-generated diagrams (Scene JSON, Draw.io, Mermaid, SVG, HTML, and PNG/JPG bitmaps) into truly editable, layout-verified native PowerPoint (.pptx) files."
 readme = "README.md"
 license = { text = "MIT" }
@@ -33,7 +33,7 @@ dependencies = [
 
 [project.optional-dependencies]
 bitmap = [
-  "rapidocr-onnxruntime>=1.3.0",
+  "rapidocr-onnxruntime>=1.2.0",
   "opencv-python-headless>=4.9.0",
 ]
 windows = [
