@@ -6,6 +6,8 @@ English | [简体中文](README_zh.md)
 
 `fig2pptx` converts AI-generated diagrams across all 6 mainstream formats — **Scene JSON, Draw.io (`.drawio`), Mermaid (`.mmd`), SVG (`.svg`), HTML/CSS (`.html`), and PNG/JPG/WebP bitmaps (Nano Banana / GPT-Image)** — into **truly editable native PowerPoint slides**, automatically selecting the best parsing route and editing strategy for each input format.
 
+> **Noncommercial License**: Free for personal study, academic research, educational, and noncommercial use under the **PolyForm Noncommercial License 1.0.0**. Commercial use is prohibited without separate written authorization from the author. See [License](#license).
+
 ---
 
 ## Why `fig2pptx`?
@@ -60,6 +62,28 @@ Most diagram-to-PPTX scripts either paste a flat screenshot onto a slide (zero e
 
 Requires **Python 3.10+**.
 
+### Method 1: One-Click Install via Any AI Agent (Recommended)
+
+Works with **Claude Code, Codex, Antigravity, Cursor, Windsurf, OpenClaw**, or any terminal-capable coding agent. Just copy and paste this prompt directly to your AI Agent:
+
+```text
+Please install fig2pptx (CLI + Agent Skill) on my machine from https://github.com/<your-username>/fig2pptx.git:
+1. Check that Python 3.10+ is available and clone the repo into a clean local folder (e.g. ~/tools/fig2pptx or D:\tools\fig2pptx; avoid cloud-sync folders).
+2. Install the package in editable mode:
+   - On Windows: pip install -e ".[bitmap,windows]"
+   - On macOS/Linux: pip install -e ".[bitmap]"
+   (If RapidOCR/OpenCV fails on my platform, fall back to core `pip install -e .` and let me know.)
+3. Copy the self-contained skill folder `skills/fig2pptx/` into your active global skills directory so you can invoke it automatically in future conversations.
+4. Run `fig2pptx doctor` and a quick smoke test `fig2pptx convert examples/llm_rag_agent.json -o output/smoke.pptx --no-verify`, then report the environment status and confirm installation succeeded.
+```
+
+Once installed, simply tell your agent in any future chat:
+> *"Convert `diagram.svg` (or `.drawio` / `.mmd` / `.html` / `.png`) into an editable PowerPoint slide using fig2pptx."*
+
+---
+
+### Method 2: Manual CLI Installation
+
 ```bash
 git clone https://github.com/<your-username>/fig2pptx.git
 cd fig2pptx
@@ -72,6 +96,16 @@ pip install -e ".[bitmap,windows]"
 
 # Option C: Full on macOS / Linux (adds local RapidOCR + OpenCV)
 pip install -e ".[bitmap]"
+```
+
+Or one-line pip install directly from GitHub without cloning:
+
+```bash
+# Windows (full)
+pip install "fig2pptx[bitmap,windows] @ git+https://github.com/<your-username>/fig2pptx.git"
+
+# macOS / Linux (full)
+pip install "fig2pptx[bitmap] @ git+https://github.com/<your-username>/fig2pptx.git"
 ```
 
 Verify your local fonts, PowerPoint COM / LibreOffice, headless browser (Edge/Chrome), and OCR dependencies:
@@ -117,19 +151,16 @@ fig2pptx convert examples/protein_drug_discovery_banana.webp -o output/banana_ov
 
 ---
 
-## Using as an Agent Skill (Claude Code / Codex / Antigravity)
+## Manual Agent Skill Installation
 
 The self-contained Agent Skill lives in [`skills/fig2pptx/`](skills/fig2pptx/SKILL.md) with zero outer relative-path coupling.
 
-1. First install the `fig2pptx` Python package locally (see **Installation** above).
-2. Copy `skills/fig2pptx/` into your agent's skills directory (or install from your GitHub repo once pushed):
-
-```bash
-# Example after publishing to GitHub
-npx skills add <your-username>/fig2pptx
-```
-
-Your coding agent can then invoke `skills/fig2pptx/scripts/run.py` automatically whenever you ask it to convert a diagram into an editable PowerPoint slide.
+1. Install the `fig2pptx` Python package (see **Installation** above).
+2. Copy `skills/fig2pptx/` into your agent's skills folder (or run `npx skills add <your-username>/fig2pptx`):
+   - **Claude Code**: `~/.claude/skills/fig2pptx/`
+   - **Codex**: `~/.codex/skills/fig2pptx/`
+   - **Cursor**: `~/.cursor/skills/fig2pptx/`
+   - **Antigravity**: `~/.gemini/antigravity/skills/fig2pptx/`
 
 ---
 
@@ -178,4 +209,9 @@ fig2pptx/
 
 ## License
 
-This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
+This project is licensed under the **[PolyForm Noncommercial License 1.0.0](LICENSE)** (`PolyForm-Noncommercial-1.0.0`).
+
+- **Permitted**: Personal study, hobby projects, academic research, education, noncommercial organizations, modification, and noncommercial redistribution (with notice preserved).
+- **Not Permitted**: Any direct or indirect **commercial use** (including integrating into commercial software, paid SaaS/API services, or commercial delivery) without separate written authorization from the author.
+
+> Required Notice: Copyright (c) 2026 fig2pptx authors (https://github.com/<your-username>/fig2pptx)

@@ -6,6 +6,8 @@
 
 `fig2pptx` 支持将当前主流 AI 绘图的 **6 大格式**——**Scene JSON、Draw.io（`.drawio`）、Mermaid（`.mmd`）、SVG（`.svg`）、HTML/CSS（`.html`）、以及 PNG/JPG/WebP 位图（如 Nano Banana / GPT-Image）**——按格式自动分流最优解析路线，输出可直接拖拽、改字、换色的原生 PPTX 幻灯片。
 
+> **非商业许可声明**：本项目采用 **PolyForm Noncommercial License 1.0.0** 协议。个人学习、学术科研、教学与非营利交流**完全免费使用、修改与分享**；**禁止任何未经书面授权的商业用途**。详见 [许可协议](#许可协议)。
+
 ---
 
 ## 核心特性
@@ -28,9 +30,31 @@
 
 ---
 
-## 快速安装
+## 安装指南
 
 需要 **Python 3.10+**。
+
+### 方式一：AI Agent 一键安装（最省心，推荐）
+
+适用于 **Claude Code、Codex、Antigravity、Cursor、Windsurf、OpenClaw** 等任意支持终端执行的 AI Agent。直接复制下面整段话发给你的 Agent 即可自动完成安装与自检：
+
+```text
+请帮我从 https://github.com/<your-username>/fig2pptx.git 一键安装 fig2pptx（CLI 工具 + Agent Skill）：
+1. 检查本地 Python 3.10+ 环境，将仓库 clone 到一个干净的本地目录（例如 ~/tools/fig2pptx 或 D:\tools\fig2pptx，避开网盘同步目录）。
+2. 按当前系统安装依赖：
+   - Windows：pip install -e ".[bitmap,windows]"
+   - macOS / Linux：pip install -e ".[bitmap]"
+   （如果本地环境暂不支持 RapidOCR/OpenCV，可先降级安装核心版 pip install -e . 并告诉我。）
+3. 将仓库中的 skills/fig2pptx/ 目录安装/复制到你当前的全局 skills 目录中，方便后续对话自动调用。
+4. 运行 fig2pptx doctor 以及一次冒烟测试：fig2pptx convert examples/llm_rag_agent.json -o output/smoke.pptx --no-verify，最后把环境检查结果和安装状态汇报给我。
+```
+
+安装完成后，以后在对话里直接跟你的 Agent 说一句话即可使用：
+> *“用 fig2pptx 把这张 `diagram.svg`（或 `.drawio` / `.mmd` / `.html` / `.png`）转成可编辑的 PPTX。”*
+
+---
+
+### 方式二：手动命令行安装
 
 ```bash
 git clone https://github.com/<your-username>/fig2pptx.git
@@ -46,6 +70,16 @@ pip install -e ".[bitmap,windows]"
 pip install -e ".[bitmap]"
 ```
 
+也可以不 clone 仓库，直接一行命令从 GitHub 安装：
+
+```bash
+# Windows 完整版
+pip install "fig2pptx[bitmap,windows] @ git+https://github.com/<your-username>/fig2pptx.git"
+
+# macOS / Linux 完整版
+pip install "fig2pptx[bitmap] @ git+https://github.com/<your-username>/fig2pptx.git"
+```
+
 安装后检查本地字体、PowerPoint / LibreOffice、无头浏览器与 OCR 依赖：
 
 ```bash
@@ -55,7 +89,7 @@ fig2pptx formats
 
 ---
 
-## 使用示例
+## 命令行快速上手
 
 ```bash
 # Tier 1：结构化图表（Scene JSON / Draw.io / Mermaid）
@@ -89,16 +123,16 @@ fig2pptx convert examples/protein_drug_discovery_banana.webp -o output/banana_ov
 
 ---
 
-## 作为 Agent Skill 安装使用（Codex / Claude Code / Antigravity）
+## 手动安装 Agent Skill
 
 独立可移植的 Skill 位于 [`skills/fig2pptx/`](skills/fig2pptx/SKILL.md)，与仓库外层路径零耦合：
 
 1. 先按上方步骤在本地 Python 环境安装 `fig2pptx`；
-2. 将 `skills/fig2pptx/` 目录复制到你的 Agent 技能目录，或发布 GitHub 后通过以下命令安装：
-
-```bash
-npx skills add <your-username>/fig2pptx
-```
+2. 将 `skills/fig2pptx/` 整个目录复制到对应 Agent 的全局技能目录（或使用 `npx skills add <your-username>/fig2pptx`）：
+   - **Claude Code**：`~/.claude/skills/fig2pptx/`
+   - **Codex**：`~/.codex/skills/fig2pptx/`
+   - **Cursor**：`~/.cursor/skills/fig2pptx/`
+   - **Antigravity**：`~/.gemini/antigravity/skills/fig2pptx/`
 
 ---
 
@@ -125,6 +159,11 @@ pytest -v
 
 ---
 
-## 开源协议
+## 许可协议
 
-本项目基于 **MIT License** 开源，详见 [LICENSE](LICENSE)。
+本项目采用 **[PolyForm Noncommercial License 1.0.0](LICENSE)**（`PolyForm-Noncommercial-1.0.0`）协议发布：
+
+- **允许**：个人学习、兴趣研究、学术科研、教学、公益/非营利组织使用，以及在保留版权与协议声明前提下的修改与非商业再分发；
+- **禁止**：任何直接或间接的**商业用途**（包括集成到商业软件、收费服务/SaaS、企业商业交付等）。如需商业授权，请联系项目作者获取书面许可。
+
+> Required Notice: Copyright (c) 2026 fig2pptx authors (https://github.com/<your-username>/fig2pptx)
