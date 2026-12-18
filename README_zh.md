@@ -39,7 +39,7 @@
 适用于 **Claude Code、Codex、Antigravity、Cursor、Windsurf、OpenClaw** 等任意支持终端执行的 AI Agent。直接复制下面整段话发给你的 Agent 即可自动完成安装与自检：
 
 ```text
-请帮我从 https://github.com/<your-username>/fig2pptx.git 一键安装 fig2pptx（CLI 工具 + Agent Skill）：
+请帮我从 https://github.com/fjf1113/fig2pptx.git 一键安装 fig2pptx（CLI 工具 + Agent Skill）：
 1. 检查本地 Python 3.10+ 环境，将仓库 clone 到一个干净的本地目录（例如 ~/tools/fig2pptx 或 D:\tools\fig2pptx，避开网盘同步目录）。
 2. 按当前系统安装依赖：
    - Windows：pip install -e ".[bitmap,windows]"
@@ -57,7 +57,7 @@
 ### 方式二：手动命令行安装
 
 ```bash
-git clone https://github.com/<your-username>/fig2pptx.git
+git clone https://github.com/fjf1113/fig2pptx.git
 cd fig2pptx
 
 # 基础安装（支持 Scene JSON / Draw.io / Mermaid / SVG / HTML）
@@ -74,10 +74,10 @@ pip install -e ".[bitmap]"
 
 ```bash
 # Windows 完整版
-pip install "fig2pptx[bitmap,windows] @ git+https://github.com/<your-username>/fig2pptx.git"
+pip install "fig2pptx[bitmap,windows] @ git+https://github.com/fjf1113/fig2pptx.git"
 
 # macOS / Linux 完整版
-pip install "fig2pptx[bitmap] @ git+https://github.com/<your-username>/fig2pptx.git"
+pip install "fig2pptx[bitmap] @ git+https://github.com/fjf1113/fig2pptx.git"
 ```
 
 安装后检查本地字体、PowerPoint / LibreOffice、无头浏览器与 OCR 依赖：
@@ -128,7 +128,7 @@ fig2pptx convert examples/protein_drug_discovery_banana.webp -o output/banana_ov
 独立可移植的 Skill 位于 [`skills/fig2pptx/`](skills/fig2pptx/SKILL.md)，与仓库外层路径零耦合：
 
 1. 先按上方步骤在本地 Python 环境安装 `fig2pptx`；
-2. 将 `skills/fig2pptx/` 整个目录复制到对应 Agent 的全局技能目录（或使用 `npx skills add <your-username>/fig2pptx`）：
+2. 将 `skills/fig2pptx/` 整个目录复制到对应 Agent 的全局技能目录（或使用 `npx skills add fjf1113/fig2pptx`）：
    - **Claude Code**：`~/.claude/skills/fig2pptx/`
    - **Codex**：`~/.codex/skills/fig2pptx/`
    - **Cursor**：`~/.cursor/skills/fig2pptx/`
@@ -166,4 +166,4 @@ pytest -v
 - **允许**：个人学习、兴趣研究、学术科研、教学、公益/非营利组织使用，以及在保留版权与协议声明前提下的修改与非商业再分发；
 - **禁止**：任何直接或间接的**商业用途**（包括集成到商业软件、收费服务/SaaS、企业商业交付等）。如需商业授权，请联系项目作者获取书面许可。
 
-> Required Notice: Copyright (c) 2026 fig2pptx authors (https://github.com/<your-username>/fig2pptx)
+> Required Notice: Copyright (c) 2026 fjf1113 (https://github.com/fjf1113/fig2pptx)

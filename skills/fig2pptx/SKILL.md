@@ -49,7 +49,7 @@ python scripts/run.py formats
 ## Standalone Skill Installation Note
 
 When installing this skill standalone (via copy or `npx skills add`), install the matching CLI extras from the repository for full capabilities:
-- Core (Scene JSON, Draw.io, Mermaid, SVG, HTML): `pip install -e .` (or `pip install "fig2pptx @ git+https://github.com/<your-username>/fig2pptx.git"`)
+- Core (Scene JSON, Draw.io, Mermaid, SVG, HTML): `pip install -e .` (or `pip install "fig2pptx @ git+https://github.com/fjf1113/fig2pptx.git"`)
 - Plus offline PNG/JPG/WebP OCR reconstruction: `pip install -e ".[bitmap]"`
 - Plus Windows PowerPoint COM render-back verification: `pip install -e ".[bitmap,windows]"`
 

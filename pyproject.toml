@@ -10,7 +10,7 @@ readme = "README.md"
 license = { text = "PolyForm-Noncommercial-1.0.0" }
 requires-python = ">=3.10"
 authors = [
-  { name = "fig2pptx contributors" }
+  { name = "fjf1113" }
 ]
 keywords = ["pptx", "powerpoint", "svg", "diagram", "agent-skill", "ai-diagram", "ooxml"]
 classifiers = [
@@ -45,6 +45,11 @@ dev = [
 
 [project.scripts]
 fig2pptx = "fig2pptx.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/fjf1113/fig2pptx"
+Repository = "https://github.com/fjf1113/fig2pptx"
+Issues = "https://github.com/fjf1113/fig2pptx/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]

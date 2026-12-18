@@ -67,7 +67,7 @@ Requires **Python 3.10+**.
 Works with **Claude Code, Codex, Antigravity, Cursor, Windsurf, OpenClaw**, or any terminal-capable coding agent. Just copy and paste this prompt directly to your AI Agent:
 
 ```text
-Please install fig2pptx (CLI + Agent Skill) on my machine from https://github.com/<your-username>/fig2pptx.git:
+Please install fig2pptx (CLI + Agent Skill) on my machine from https://github.com/fjf1113/fig2pptx.git:
 1. Check that Python 3.10+ is available and clone the repo into a clean local folder (e.g. ~/tools/fig2pptx or D:\tools\fig2pptx; avoid cloud-sync folders).
 2. Install the package in editable mode:
    - On Windows: pip install -e ".[bitmap,windows]"
@@ -85,7 +85,7 @@ Once installed, simply tell your agent in any future chat:
 ### Method 2: Manual CLI Installation
 
 ```bash
-git clone https://github.com/<your-username>/fig2pptx.git
+git clone https://github.com/fjf1113/fig2pptx.git
 cd fig2pptx
 
 # Option A: Core (Scene JSON, Draw.io, Mermaid, SVG, HTML)
@@ -102,10 +102,10 @@ Or one-line pip install directly from GitHub without cloning:
 
 ```bash
 # Windows (full)
-pip install "fig2pptx[bitmap,windows] @ git+https://github.com/<your-username>/fig2pptx.git"
+pip install "fig2pptx[bitmap,windows] @ git+https://github.com/fjf1113/fig2pptx.git"
 
 # macOS / Linux (full)
-pip install "fig2pptx[bitmap] @ git+https://github.com/<your-username>/fig2pptx.git"
+pip install "fig2pptx[bitmap] @ git+https://github.com/fjf1113/fig2pptx.git"
 ```
 
 Verify your local fonts, PowerPoint COM / LibreOffice, headless browser (Edge/Chrome), and OCR dependencies:
@@ -156,7 +156,7 @@ fig2pptx convert examples/protein_drug_discovery_banana.webp -o output/banana_ov
 The self-contained Agent Skill lives in [`skills/fig2pptx/`](skills/fig2pptx/SKILL.md) with zero outer relative-path coupling.
 
 1. Install the `fig2pptx` Python package (see **Installation** above).
-2. Copy `skills/fig2pptx/` into your agent's skills folder (or run `npx skills add <your-username>/fig2pptx`):
+2. Copy `skills/fig2pptx/` into your agent's skills folder (or run `npx skills add fjf1113/fig2pptx`):
    - **Claude Code**: `~/.claude/skills/fig2pptx/`
    - **Codex**: `~/.codex/skills/fig2pptx/`
    - **Cursor**: `~/.cursor/skills/fig2pptx/`
@@ -214,4 +214,4 @@ This project is licensed under the **[PolyForm Noncommercial License 1.0.0](LICE
 - **Permitted**: Personal study, hobby projects, academic research, education, noncommercial organizations, modification, and noncommercial redistribution (with notice preserved).
 - **Not Permitted**: Any direct or indirect **commercial use** (including integrating into commercial software, paid SaaS/API services, or commercial delivery) without separate written authorization from the author.
 
-> Required Notice: Copyright (c) 2026 fig2pptx authors (https://github.com/<your-username>/fig2pptx)
+> Required Notice: Copyright (c) 2026 fjf1113 (https://github.com/fjf1113/fig2pptx)
