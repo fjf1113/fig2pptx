@@ -1,6 +1,12 @@
-# fig2pptx
+<p align="center">
+  <img src="docs/assets/fig2pptx-hero-en.jpg" alt="fig2pptx — AI Diagrams to Truly Editable Native PowerPoint" width="100%"/>
+</p>
 
-[简体中文](README.md) | English
+<p align="center">
+  <a href="README.md">简体中文</a> | <b>English</b>
+</p>
+
+# fig2pptx
 
 **Universal AI Diagram to Editable, Layout-Verified Native PowerPoint (`.pptx`) — Python CLI & Portable Agent Skill.**
 

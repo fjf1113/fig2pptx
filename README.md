@@ -1,6 +1,12 @@
-# fig2pptx
+<p align="center">
+  <img src="docs/assets/fig2pptx-hero-zh.jpg" alt="fig2pptx — AI 图表一键转原生可编辑 PPT" width="100%"/>
+</p>
 
-简体中文 | [English](README_en.md)
+<p align="center">
+  <b>简体中文</b> | <a href="README_en.md">English</a>
+</p>
+
+# fig2pptx
 
 **将各类 AI 生成图表转换为真正可编辑、经版面回看校验的原生 PowerPoint（`.pptx`）—— Python CLI 与独立 Agent Skill。**
 
